@@ -4152,10 +4152,34 @@
     );
   }
 
+  /* ── 안드로이드 앱(APK) 브리지 ──
+     앱 안(WebView)에서 열렸을 때만 백그라운드 위치공유 서비스를 켜고 끕니다.
+     일반 브라우저에는 window.AndroidBridge 가 없으니 아무 일도 일어나지 않습니다. */
+  function syncNativeSharing() {
+    const B = window.AndroidBridge;
+    if (!B || typeof B.startSharing !== 'function') return;
+    try {
+      if (state.me && state.joined && state.auto) {
+        B.startSharing(
+          String(state.me.user_id || ''),
+          String(mySecret() || ''),
+          String(state.me.nickname || ''),
+          String(SUPABASE_URL || ''),
+          String(SUPABASE_KEY || ''),
+          String(Math.round(REFRESH_MS / 1000))
+        );
+      } else if (typeof B.stopSharing === 'function') {
+        B.stopSharing();
+      }
+    } catch (e) { }
+  }
+  window.__urikkiriSync = syncNativeSharing;
+
   async function setAuto(on) {
     state.auto = !!on;
     saveMe();
     updateChrome();
+    syncNativeSharing();
     if (state.auto) {
       startWatch();
       toast('자동 갱신 ON · ' + Math.round(REFRESH_MS / 1000) + '초마다 위치를 보내요', 2200);
@@ -4454,6 +4478,7 @@
 
   async function tick() {
     if (!state.joined) return;
+    syncNativeSharing();
     if (state.auto) {
       if (state.watchId == null) askLocation({ silent: true });
       else if (Date.now() - state.lastPublish > REFRESH_MS * 0.9) publishMe(false);
@@ -4497,6 +4522,7 @@
     readBattery();
     if (state.auto) startWatch();
     startTimers();
+    syncNativeSharing();
     setTimeout(() => askLocation({ silent: false }), 400);
 
     if (state.addAfterStart) {
@@ -4687,6 +4713,7 @@
     state.joined = false;
     try { LS.set('urikkiri.lastNick', me ? me.nickname : ''); } catch (e) {}
     LS.set('urikkiri.authNext', switchAccount ? 'switch' : 'login');
+    syncNativeSharing();
     location.reload();
   }
 
