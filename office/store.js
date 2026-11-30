@@ -21,6 +21,12 @@
       nameFrom: '서브1', nameTo: '달콩이sub1',
       roleFrom: '서브피클 1호 · 이동·현장', roleTo: '서브피클 1호(@leesuho13) · 이동·현장',
     },
+    /* v9 — 서브2 = 복님이sub2(@bognimi2). 옛 기본값이 남은 기기 데이터와
+       서버 행을 새 값으로 한 번 옮깁니다. */
+    sub2: {
+      nameFrom: '서브2', nameTo: '복님이sub2',
+      roleFrom: '서브피클 2호 · 기록·정리', roleTo: '서브피클 2호(@bognimi2) · 기록·정리',
+    },
   };
   const renamedRemote = new Set();   // 서버 행 이전은 세션당 한 번만 시도
 

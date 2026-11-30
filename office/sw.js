@@ -1,16 +1,16 @@
 /* 달콩 비서실 서비스 워커 — 앱 껍데기만 캐시합니다.
    Supabase · AI API 요청은 캐시하지 않고 그대로 네트워크로 보냅니다. */
-const CACHE = 'dalkong-office-v8';
+const CACHE = 'dalkong-office-v9';
 const SHELL = [
   './',
   './index.html',
-  './styles.css?v=8',
-  './app.js?v=8',
-  './store.js?v=8',
-  './ai.js?v=8',
-  './config.js?v=8',
+  './styles.css?v=9',
+  './app.js?v=9',
+  './store.js?v=9',
+  './ai.js?v=9',
+  './config.js?v=9',
   './manifest.json',
-  './vendor/supabase.js?v=8',
+  './vendor/supabase.js?v=9',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/apple-touch-icon.png',

@@ -367,13 +367,30 @@
   }
 
   /* ── 메시지 전송 · AI 호출 ──────────────────────────────── */
-  function resolveTargets(text) {
+  /* v9 — @이름 이 다른 비서 이름의 앞부분과 겹칠 때(@복님이 / @복님이sub2)는
+     긴 이름이 이깁니다. `@복님이sub2` 로 부르면 복님이sub2 만 불리고 메인 복님이는 빠집니다. */
+  function mentionOwners(text) {
     const helpers = S.state.members.filter((m) => m.kind !== 'leader');
+    const owners = new Map();   // 불린 태그 -> 그 태그가 부르는 비서(이름이 가장 긴 사람)
+    const tags = [...String(text || '').matchAll(/@\s*([^\s@]+)/g)].map((mm) => mm[1].toLowerCase());
+    tags.forEach((tag) => {
+      let best = null;
+      helpers.forEach((m) => {
+        const n = m.name.toLowerCase();
+        if ((tag === n || tag.startsWith(n)) && (!best || n.length > best.name.length)) best = m;
+      });
+      if (best) owners.set(tag, best);
+    });
+    return { helpers, owners };
+  }
+
+  function resolveTargets(text) {
+    const { helpers, owners } = mentionOwners(text);
     if (/@\s*전체/.test(text) || /전체\s*(불러|소집|호출)/.test(text)) return helpers;
-    const lower = text.toLowerCase();
+    const tagged = new Set([...owners.values()].map((m) => m.id));
     return helpers.filter((m) => {
       const name = m.name.toLowerCase();
-      if (lower.includes('@' + name)) return true;
+      if (tagged.has(m.id)) return true;
       const short = name.replace(/(비서|님)$/, '').trim();
       if (short.length >= 2) {
         const safe = short.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
