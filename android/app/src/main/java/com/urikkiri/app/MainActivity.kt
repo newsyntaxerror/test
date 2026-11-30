@@ -132,7 +132,6 @@ class MainActivity : Activity() {
         }
 
         if (!hasFineLocation()) requestForegroundLocation()
-        ensureNotificationPermission()
         maybeResumeSharing()
     }
 
