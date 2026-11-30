@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">우리끼리</string>
+    <string name="noti_channel">실시간 위치 공유</string>
+    <string name="noti_title">우리끼리 · 실시간 위치 공유 중</string>
+    <string name="noti_text">화면이 꺼져도 친구에게 내 위치를 보내고 있어요</string>
+    <string name="noti_stop">공유 끄기</string>
+</resources>
