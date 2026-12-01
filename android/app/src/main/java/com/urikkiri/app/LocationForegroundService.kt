@@ -21,6 +21,7 @@ import android.os.Bundle
 import android.os.IBinder
 import android.os.Looper
 import android.util.Log
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -34,6 +35,13 @@ import java.util.concurrent.Executors
  * 화면이 꺼지거나 앱이 백그라운드에 있어도 위치를 계속 보내 주는 포그라운드 서비스.
  * 표준 LocationManager(GPS·네트워크) 로 위치를 받아 Supabase RPC(friend_publish) 로 전송합니다.
  * 구글 플레이 서비스 없이 동작합니다.
+ *
+ * v24 — 실시간 이동 개선
+ *  · 전송 간격을 '이동 중 3초 / 정지 중 20초'로 나눴습니다. (v23은 15~20초 고정 → 핀이 15초씩 튐)
+ *  · GPS 가 속도를 안 주면 이전 좌표와의 거리·시간으로 계산합니다(평활 포함).
+ *  · 체류(5분 이상 같은 자리) 판정을 네이티브에서도 해서 p_stay_since 를 보냅니다.
+ *  · 전송에 성공하면 Realtime REST broadcast 로 "새 위치 있음" 신호(sig-{내id})만 쏩니다.
+ *    (좌표는 신호에 담지 않습니다 — v21부터 지켜온 규칙 그대로)
  */
 class LocationForegroundService : Service() {
 
@@ -43,6 +51,12 @@ class LocationForegroundService : Service() {
         private const val NOTI_ID = 4323
         const val ACTION_START = "com.urikkiri.app.action.START"
         const val ACTION_STOP = "com.urikkiri.app.action.STOP"
+
+        private const val STAY_RADIUS_M = 60.0      // 같은 장소로 보는 반경(웹앱과 동일)
+        private const val MOVE_KMH = 2.0            // 이 속도 이상이면 '이동 중'
+        private const val IDLE_POST_MS = 20000L     // 정지 중 하트비트
+        private const val MAX_POST_MS = 5000L       // 이동 중 최대 전송 간격
+        private const val SLOW_AFTER_MS = 180000L   // 3분 넘게 안 움직이면 위치 요청을 느리게
 
         @Volatile
         var isRunning = false
@@ -72,8 +86,19 @@ class LocationForegroundService : Service() {
     private lateinit var lm: LocationManager
     private val exec = Executors.newSingleThreadExecutor()
     private var listening = false
+    private var slowMode = false
+
     private var lastPostAt = 0L
     private var lastHistAt = 0L
+    private var lastFixAt = 0L
+    private var lastLat = Double.NaN
+    private var lastLng = Double.NaN
+    private var smoothKmh = 0.0
+    private var moveFixes = 0
+    private var staySince: String? = null
+    private var stayLat = Double.NaN
+    private var stayLng = Double.NaN
+    private var lastSignalAt = 0L
 
     private val listener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
@@ -144,14 +169,31 @@ class LocationForegroundService : Service() {
 
     /* ── 위치 수집 ── */
 
-    private fun intervalMs(): Long = (prefs.getInt("interval", 10).coerceIn(10, 120) * 1000L).coerceAtLeast(15000L)
+    /** 서버로 보내는 간격 — 이동 중 3초(설정값) / 정지 중 20초. */
+    private fun moveIntervalMs(): Long =
+        (prefs.getInt("interval", 3).coerceIn(2, 10) * 1000L).coerceAtMost(MAX_POST_MS)
+
+    /** OS 에 위치를 물어보는 간격. 오래 멈춰 있으면 느리게(배터리) 받습니다. */
+    private fun requestIntervalMs(): Long = if (slowMode) 10000L else 2000L
 
     private fun begin() {
         if (listening) return
+        requestUpdates()
+        pushKnownLocation()
+    }
+
+    /** 현재 모드(빠름/느림)에 맞춰 위치 요청을 다시 겁니다. */
+    private fun requestUpdates() {
+        try {
+            if (listening) lm.removeUpdates(listener)
+        } catch (e: Exception) {
+        }
+        listening = false
+        val every = requestIntervalMs()
         var ok = false
         try {
             if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, intervalMs(), 5f, listener, Looper.getMainLooper())
+                lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, every, 0f, listener, Looper.getMainLooper())
                 ok = true
             }
         } catch (e: SecurityException) {
@@ -160,20 +202,25 @@ class LocationForegroundService : Service() {
         }
         try {
             if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
-                lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, intervalMs(), 10f, listener, Looper.getMainLooper())
+                lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, every * 2, 5f, listener, Looper.getMainLooper())
                 ok = true
             }
         } catch (e: Exception) {
         }
         if (!ok) {
             try {
-                lm.requestLocationUpdates(LocationManager.PASSIVE_PROVIDER, intervalMs(), 0f, listener, Looper.getMainLooper())
+                lm.requestLocationUpdates(LocationManager.PASSIVE_PROVIDER, every, 0f, listener, Looper.getMainLooper())
                 ok = true
             } catch (e: Exception) {
             }
         }
         listening = ok
-        pushKnownLocation()
+    }
+
+    private fun setSlowMode(slow: Boolean) {
+        if (slowMode == slow) return
+        slowMode = slow
+        requestUpdates()
     }
 
     private fun pushKnownLocation() {
@@ -194,25 +241,89 @@ class LocationForegroundService : Service() {
         }
     }
 
+    private fun distanceMeters(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Double {
+        val r = 6371000.0
+        val p1 = Math.toRadians(lat1)
+        val p2 = Math.toRadians(lat2)
+        val dp = Math.toRadians(lat2 - lat1)
+        val dl = Math.toRadians(lng2 - lng1)
+        val a = Math.sin(dp / 2) * Math.sin(dp / 2) +
+            Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) * Math.sin(dl / 2)
+        return 2 * r * Math.asin(Math.min(1.0, Math.sqrt(a)))
+    }
+
     private fun onFix(loc: Location) {
         val now = System.currentTimeMillis()
-        if (lastPostAt > 0 && now - lastPostAt < intervalMs()) return
+        val lat = loc.latitude
+        val lng = loc.longitude
+
+        /* 1) 이동 거리·시간 — 속도가 없을 때 계산에 씁니다 */
+        val d = if (!lastLat.isNaN() && lastFixAt > 0) distanceMeters(lastLat, lastLng, lat, lng) else 0.0
+        val dt = if (lastFixAt > 0) (now - lastFixAt) / 1000.0 else 0.0
+        val moved = d >= 2.0
+        if (moved || lastLat.isNaN()) {
+            lastLat = lat
+            lastLng = lng
+            lastFixAt = now
+        }
+
+        /* 2) 속도 — GPS 값 우선, 없으면 거리/시간. 튀는 값은 버립니다. */
+        var raw: Double? = if (loc.hasSpeed() && loc.speed >= 0f) loc.speed * 3.6 else null
+        if ((raw == null || raw < MOVE_KMH) && moved && dt in 0.8..120.0) {
+            val calc = d / dt * 3.6
+            if (calc <= 220) raw = calc
+        }
+        smoothKmh = when {
+            raw == null -> if (moved) smoothKmh else 0.0
+            raw < 1.2 -> 0.0
+            else -> if (smoothKmh <= 0.0) raw else smoothKmh * 0.45 + raw * 0.55
+        }
+        smoothKmh = smoothKmh.coerceIn(0.0, 160.0)
+        if (!moved && lastFixAt > 0 && now - lastFixAt > 8000) smoothKmh = 0.0
+
+        /* 3) 체류 판정 — 웹앱과 같은 규칙(반경 60m, 이동이 두 번 잡히면 끊김) */
+        val moving = smoothKmh >= MOVE_KMH
+        if (moving) {
+            moveFixes += 1
+            if (staySince == null || moveFixes >= 2) {
+                staySince = null
+                stayLat = lat
+                stayLng = lng
+            }
+        } else {
+            moveFixes = 0
+            if (staySince == null || stayLat.isNaN()) {
+                staySince = isoTime(now)
+                stayLat = lat
+                stayLng = lng
+            } else if (distanceMeters(stayLat, stayLng, lat, lng) > STAY_RADIUS_M) {
+                staySince = isoTime(now)
+                stayLat = lat
+                stayLng = lng
+            }
+        }
+
+        /* 4) 오래 멈춰 있으면 위치 요청을 느리게(배터리) */
+        setSlowMode(!moving && lastFixAt > 0 && now - lastFixAt > SLOW_AFTER_MS)
+
+        /* 5) 서버 전송 — 이동 중 3초, 정지 중 20초 */
+        val gap = if (moving) moveIntervalMs() else IDLE_POST_MS
+        if (lastPostAt > 0 && now - lastPostAt < gap) return
         lastPostAt = now
 
         val acc: Double? = if (loc.hasAccuracy()) loc.accuracy.toDouble() else null
-        val spd: Double? = if (loc.hasSpeed()) loc.speed * 3.6 else null
         val batt = batteryState()
 
         val body = JSONObject()
         body.put("p_user", prefs.getString("uid", ""))
         body.put("p_secret", prefs.getString("secret", ""))
-        body.put("p_lat", loc.latitude)
-        body.put("p_lng", loc.longitude)
+        body.put("p_lat", lat)
+        body.put("p_lng", lng)
         body.put("p_accuracy", acc ?: JSONObject.NULL)
         body.put("p_battery", batt.first ?: JSONObject.NULL)
         body.put("p_charging", batt.second)
-        body.put("p_speed_kmh", spd ?: JSONObject.NULL)
-        body.put("p_stay_since", JSONObject.NULL)
+        body.put("p_speed_kmh", if (smoothKmh > 0) smoothKmh else JSONObject.NULL)
+        body.put("p_stay_since", staySince ?: JSONObject.NULL)
 
         val histDue = now - lastHistAt > 60_000L
         if (histDue) lastHistAt = now
@@ -220,7 +331,12 @@ class LocationForegroundService : Service() {
         exec.execute {
             val ok = rpc("friend_publish", body)
             if (ok) {
-                updateNotification(clock(now) + " 위치 전송됨" + accuracyText(acc))
+                updateNotification(clock(now) + " 위치 전송됨" + speedText() + accuracyText(acc))
+                /* 친구 앱이 즉시 새 위치를 받아가도록 '신호'만 쏩니다(좌표 없음) */
+                if (now - lastSignalAt > 2500) {
+                    lastSignalAt = now
+                    signal("sig-" + prefs.getString("uid", ""))
+                }
             } else {
                 updateNotification("전송하지 못했어요 — 인터넷·로그인을 확인해 주세요")
             }
@@ -228,11 +344,11 @@ class LocationForegroundService : Service() {
                 val h = JSONObject()
                 h.put("p_user", prefs.getString("uid", ""))
                 h.put("p_secret", prefs.getString("secret", ""))
-                h.put("p_lat", loc.latitude)
-                h.put("p_lng", loc.longitude)
+                h.put("p_lat", lat)
+                h.put("p_lng", lng)
                 h.put("p_accuracy", acc ?: JSONObject.NULL)
-                h.put("p_speed_kmh", spd ?: JSONObject.NULL)
-                h.put("p_stay_since", JSONObject.NULL)
+                h.put("p_speed_kmh", if (smoothKmh > 0) smoothKmh else JSONObject.NULL)
+                h.put("p_stay_since", staySince ?: JSONObject.NULL)
                 h.put("p_recorded_at", isoTime(now))
                 rpc("friend_log_point", h)
             }
@@ -241,22 +357,25 @@ class LocationForegroundService : Service() {
 
     /* ── 서버 전송 ── */
 
-    private fun rpc(fn: String, body: JSONObject): Boolean {
-        val base = prefs.getString("url", "").orEmpty().trim().trimEnd('/')
-        val key = prefs.getString("key", "").orEmpty().trim()
+    private fun baseUrl(): String = prefs.getString("url", "").orEmpty().trim().trimEnd('/')
+    private fun apiKey(): String = prefs.getString("key", "").orEmpty().trim()
+
+    private fun post(path: String, body: String): Boolean {
+        val base = baseUrl()
+        val key = apiKey()
         if (base.isEmpty() || key.isEmpty()) return false
         var conn: HttpURLConnection? = null
         return try {
-            val c = URL("$base/rest/v1/rpc/$fn").openConnection() as HttpURLConnection
+            val c = URL("$base$path").openConnection() as HttpURLConnection
             conn = c
             c.requestMethod = "POST"
-            c.connectTimeout = 15000
-            c.readTimeout = 15000
+            c.connectTimeout = 12000
+            c.readTimeout = 12000
             c.doOutput = true
             c.setRequestProperty("apikey", key)
             c.setRequestProperty("Authorization", "Bearer $key")
             c.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            c.outputStream.use { out -> out.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            c.outputStream.use { out -> out.write(body.toByteArray(Charsets.UTF_8)) }
             val code = c.responseCode
             if (code !in 200..299) {
                 val msg = try {
@@ -264,17 +383,37 @@ class LocationForegroundService : Service() {
                 } catch (e: Exception) {
                     null
                 }
-                Log.w(TAG, "rpc $fn → $code ${msg.orEmpty().take(200)}")
+                Log.w(TAG, "post $path → $code ${msg.orEmpty().take(200)}")
             }
             code in 200..299
         } catch (e: Exception) {
-            Log.w(TAG, "rpc $fn 실패", e)
+            Log.w(TAG, "post $path 실패", e)
             false
         } finally {
             try {
                 conn?.disconnect()
             } catch (e: Exception) {
             }
+        }
+    }
+
+    private fun rpc(fn: String, body: JSONObject): Boolean = post("/rest/v1/rpc/$fn", body.toString())
+
+    /**
+     * Realtime REST broadcast — "새 위치 있음" 신호만 보냅니다.
+     * 실패해도 웹앱의 4초 갱신이 있으므로 조용히 넘어갑니다.
+     */
+    private fun signal(topic: String) {
+        if (topic.endsWith("-") || topic.length < 6) return
+        try {
+            val msg = JSONObject()
+                .put("topic", topic)
+                .put("event", "loc")
+                .put("payload", JSONObject().put("n", System.currentTimeMillis() / 1000))
+            val body = JSONObject().put("messages", JSONArray().put(msg))
+            post("/realtime/v1/api/broadcast", body.toString())
+        } catch (e: Exception) {
+            Log.w(TAG, "신호 전송 실패", e)
         }
     }
 
@@ -366,6 +505,9 @@ class LocationForegroundService : Service() {
     }
 
     private fun clock(t: Long): String = SimpleDateFormat("HH:mm:ss", Locale.KOREA).format(Date(t))
+
+    private fun speedText(): String =
+        if (smoothKmh >= MOVE_KMH) " · " + Math.round(smoothKmh) + "km/h" else ""
 
     private fun accuracyText(acc: Double?): String =
         if (acc == null) "" else " · 정확도 ±" + Math.round(acc) + "m"

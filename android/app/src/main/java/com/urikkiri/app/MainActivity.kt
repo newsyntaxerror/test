@@ -69,7 +69,7 @@ class MainActivity : Activity() {
         s.useWideViewPort = true
         s.loadWithOverviewMode = false
         s.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-        s.userAgentString = s.userAgentString + " UrkkiriApp/23.1"
+        s.userAgentString = s.userAgentString + " UrkkiriApp/24.1"
 
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)

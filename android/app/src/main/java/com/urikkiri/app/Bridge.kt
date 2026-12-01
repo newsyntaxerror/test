@@ -28,7 +28,7 @@ class Bridge(private val activity: MainActivity) {
         val anon = key.orEmpty().trim()
         if (uid.isEmpty() || sec.isEmpty() || base.isEmpty() || anon.isEmpty()) return
 
-        val secs = (intervalSec?.trim()?.toIntOrNull() ?: 10).coerceIn(10, 120)
+        val secs = (intervalSec?.trim()?.toIntOrNull() ?: 3).coerceIn(2, 120)
 
         prefs.edit()
             .putString("uid", uid)
@@ -58,5 +58,5 @@ class Bridge(private val activity: MainActivity) {
     fun isSharing(): Boolean = LocationForegroundService.isRunning
 
     @JavascriptInterface
-    fun appVersion(): String = "v23-android-1.0"
+    fun appVersion(): String = "v24-android-1.0"
 }

@@ -461,7 +461,7 @@ svg { display: block; }
 .pin-dot {
   position: absolute;
   left: 50%; top: 50%;
-  transform: translate(-50%, -50%);
+  transform: translate(-50%, -50%) rotate(var(--tilt, 0deg));
   width: 42px; height: 42px;
   border-radius: 50%;
   background: var(--pin, #0fb9a3);
@@ -555,7 +555,87 @@ svg { display: block; }
 }
 
 .pin--stale .pin-dot { filter: grayscale(.5); opacity: .82; }
-.pin.is-selected .pin-dot { transform: translate(-50%, -50%) scale(1.12); }
+.pin.is-selected .pin-dot { transform: translate(-50%, -50%) rotate(var(--tilt, 0deg)) scale(1.12); }
+
+/* ───────────── v24: 실시간 이동 효과 (Zenly/Jagat 느낌) ─────────────
+   · --k  : 0~1 이동 세기(속도 비율)         · --rot : 진행 방향(도)
+   · --tilt: 진행 방향으로 살짝 기우는 각도    · data-tier : walk | bike | car */
+.pin-bob { position: absolute; inset: 0; pointer-events: none; }
+
+.pin-aura {
+  position: absolute; left: 50%; top: 50%;
+  width: 64px; height: 64px; margin: -32px 0 0 -32px;
+  border-radius: 50%;
+  background: var(--pin, #0fb9a3);
+  opacity: 0;
+  filter: blur(7px);
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+.pin.is-moving .pin-aura {
+  animation: auraPulse calc(2.2s - 1.1s * var(--k, .3)) ease-out infinite;
+}
+@keyframes auraPulse {
+  0%   { transform: scale(.82); opacity: calc(.12 + var(--k, .3) * .2); }
+  75%  { transform: scale(calc(1.3 + var(--k, .3) * .85)); opacity: 0; }
+  100% { transform: scale(calc(1.3 + var(--k, .3) * .85)); opacity: 0; }
+}
+
+.pin-trail {
+  position: absolute; left: 50%; top: 50%; height: 13px;
+  width: calc(26px + 58px * var(--k, 0));
+  transform: translate(0, -50%) rotate(calc(var(--rot, 0deg) + 180deg));
+  transform-origin: 0 50%;
+  border-radius: 999px;
+  background: var(--pin, #0fb9a3);
+  -webkit-mask-image: linear-gradient(90deg, rgba(0, 0, 0, .85), rgba(0, 0, 0, 0));
+  mask-image: linear-gradient(90deg, rgba(0, 0, 0, .85), rgba(0, 0, 0, 0));
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .35s ease, width .35s ease;
+}
+.pin.is-moving .pin-trail { opacity: calc(.22 + var(--k, .3) * .45); }
+
+.pin.is-moving .pin-bob {
+  animation: pinBob calc(.95s - .4s * var(--k, .3)) ease-in-out infinite;
+}
+@keyframes pinBob {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(calc(-1.5px - 3.5px * var(--k, .3))); }
+}
+
+/* 속도 배지 — 이동 중일 때만 핀 위에 뜨는 알약 */
+.pin-speed {
+  position: absolute; left: 50%; top: 2px;
+  transform: translate(-50%, -100%);
+  display: inline-flex; align-items: baseline; gap: 3px;
+  padding: 2px 7px 3px 6px;
+  border-radius: 999px;
+  background: #0fb9a3;
+  color: #fff;
+  font-size: 10px; font-weight: 800;
+  line-height: 1.25;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, .28);
+  pointer-events: none;
+  z-index: 4;
+}
+.pin-speed[hidden] { display: none; }
+.pin-speed i { font-style: normal; font-size: 10.5px; align-self: center; }
+.pin-speed b { font-size: 11.5px; font-weight: 900; letter-spacing: -.03em; }
+.pin-speed em { font-style: normal; font-size: 7.5px; font-weight: 700; opacity: .82; }
+.pin-speed::after {
+  content: ""; position: absolute; left: 50%; bottom: -3px;
+  width: 7px; height: 7px; margin-left: -3.5px;
+  background: inherit; transform: rotate(45deg); border-radius: 1px;
+}
+.pin-speed[data-tier="walk"] { background: #0fb9a3; }
+.pin-speed[data-tier="bike"] { background: #0ea5e9; }
+.pin-speed[data-tier="car"]  { background: #f59e0b; }
+
+.app.map-dark .pin-speed { box-shadow: 0 4px 12px rgba(0, 0, 0, .5); }
+.app.map-dark .pin-trail { opacity: 0; }
+.app.map-dark .pin.is-moving .pin-trail { opacity: calc(.3 + var(--k, .3) * .4); }
 
 /* ───────────── 체류 지점 뱃지(지도) ───────────── */
 .stay-badge-host { background: none; border: 0; }
