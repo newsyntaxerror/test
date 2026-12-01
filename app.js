@@ -436,7 +436,10 @@
     if (moved && dt >= 0.8 && dt <= 120) {
       const calc = (d / dt) * 3.6;
       if (calc <= 220) measured = calc;
-      if (d >= 3) next.head = bearingDeg(prev, next);
+      if (d >= 3) {
+        const hd = headingDeg(prev, next);
+        if (isFinite(hd)) next.head = hd;
+      }
     }
 
     let base;
@@ -456,7 +459,7 @@
     state.pinLive.set(m.user_id, next);
   }
 
-  function bearingDeg(a, b) {
+  function headingDeg(a, b) {
     const φ1 = a.lat * Math.PI / 180;
     const φ2 = b.lat * Math.PI / 180;
     const Δλ = (b.lng - a.lng) * Math.PI / 180;
@@ -2294,7 +2297,7 @@
     const tier = moveKind(kmh);
     const k = speedRatio(kmh);
     const live = state.pinLive.get(m.user_id);
-    const rot = (live && live.head != null) ? live.head : 0;
+    const rot = (live && live.head != null && isFinite(live.head)) ? live.head : 0;
     const rotStr = Math.round(rot) + 'deg';
 
     const tierKey = tier ? tier.key : '';
