@@ -2366,8 +2366,8 @@
       return;
     }
     const dur = Math.max(TWEEN_MIN_MS, Math.min(TWEEN_MAX_MS, 380 + d * 14));
-    const perfNow = (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
-    state.pinTween.set(id, { from, to: { lat, lng }, t0: perfNow(), dur });
+    const t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    state.pinTween.set(id, { from, to: { lat, lng }, t0: t0, dur });
     startPinAnim();
   }
 
