@@ -22,7 +22,7 @@
   const REFRESH_MS = Math.max(5, Number(CFG.REFRESH_SECONDS) || 10) * 1000;
   const STALE_MS = 10 * 60 * 1000;                          // 10분 넘게 갱신 없으면 '오프라인'
   const PALETTE = ['#0fb9a3', '#f59e0b', '#6366f1', '#ec4899', '#8b5cf6', '#0ea5e9', '#ef4444', '#14b8a6'];
-  const APP_VERSION = 'v23';
+  const APP_VERSION = 'v24';
 
   /* ── 지도 스타일 — 벡터 지도(OpenFreeMap + MapLibre GL) ──
      도로·건물·지명을 벡터로 그려서 확대해도(레티나 DPR 3) 선과 글자가 깨지지 않습니다.
@@ -35,7 +35,7 @@
     + ' · <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a>'
     + ' · <a href="https://www.openmaptiles.org" target="_blank" rel="noopener">OpenMapTiles</a>';
   const OSM_TILE = { url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', attribution: MAP_ATTR_OSM, subdomains: 'abc' };
-  const vectorStyleUrl = (name) => './styles/' + name + '.json?v=23';
+  const vectorStyleUrl = (name) => './styles/' + name + '.json?v=24';
   const MAP_STYLES = {
     positron: {
       name: '미니멀', sub: 'Positron', dark: false, vector: 'positron',
@@ -84,6 +84,21 @@
   const STAY_GAP_MAX_MS = 30 * 60 * 1000;     // 기록 사이가 이보다 벌어지면 다른 체류로 본다
   const MOVE_KMH = 2;                   // 이 속도 이상이면 '이동 중'
   const HISTORY_MAX = 240;
+
+  /* ── v24 실시간 이동 ──
+     · 이동 중에는 3초마다 위치를 보내고, 정지 중에는 20초 하트비트만 보낸다.
+     · 친구 쪽은 '누군가 이동 중'일 때 4초마다, 아니면 10초마다 새 위치를 받아온다.
+     · 새 좌표는 requestAnimationFrame 으로 부드럽게 이어 그린다(튀지 않게). */
+  const PUBLISH_MOVING_MS = 3000;       // 이동 중 위치 전송 간격
+  const PUBLISH_IDLE_MS = 20000;        // 정지 중 하트비트 간격
+  const PUBLISH_MIN_MOVE_M = 2.5;       // 이만큼 움직였을 때만 '새 위치'로 보낸다(GPS 잔떨림 방지)
+  const FEED_FAST_MS = 4000;            // 누군가 이동 중일 때 친구 위치 갱신 주기
+  const FEED_IDLE_MS = 10000;           // 평소 갱신 주기
+  const FEED_HIDDEN_MS = 20000;         // 화면이 꺼져 있을 때
+  const TWEEN_MIN_MS = 700;             // 좌표가 바뀔 때 핀이 미끄러지는 최소 시간
+  const TWEEN_MAX_MS = 1500;            // 최대 시간(멀리 뛰었을 때도 이 이상 끌지 않는다)
+  const SPEED_EMA = 0.45;               // 속도 평활 계수(작을수록 부드럽고 둔함)
+  const SPEED_MAX_KMH = 160;            // 표시 상한(튀는 값 방지)
   const HISTORY_MAX_MS = 6 * 60 * 60 * 1000;
 
   const ME_KEY = 'urikkiri.me.v1';
@@ -365,19 +380,96 @@
     return h + '시간' + (m ? ' ' + m + '분' : '');
   }
 
-  /* ── 이동 속도 ── */
+  /* ── 이동 속도 ──
+     · 서버가 준 speed_kmh 가 없거나 0 이면 '이전 좌표 + 시간차'로 계산한다.
+     · 사람마다 마지막으로 본 위치·시각(state.pinLive)을 두고 부드럽게 평활한다. */
+  const SPEED_TIERS = {
+    walk:  { key: 'walk',  ico: '🚶', label: '걷는 중',          color: '#0fb9a3', ref: 6 },
+    bike:  { key: 'bike',  ico: '🛴', label: '자전거·킥보드',   color: '#0ea5e9', ref: 18 },
+    car:   { key: 'car',   ico: '🚗', label: '차량',              color: '#f59e0b', ref: 60 },
+  };
+
   function moveKind(kmh) {
     if (kmh == null || !isFinite(kmh) || kmh < MOVE_KMH) return null;
-    if (kmh >= 20) return { ico: '🚗', label: '차량' };
-    if (kmh >= 7) return { ico: '🏃', label: '빠르게 이동' };
-    return { ico: '🚶', label: '걷는 중' };
+    if (kmh >= 20) return SPEED_TIERS.car;
+    if (kmh >= 7) return SPEED_TIERS.bike;
+    return SPEED_TIERS.walk;
+  }
+
+  /* 세기 0~1 (aura·꼬리 크기) */
+  function speedRatio(kmh) {
+    const t = moveKind(kmh);
+    if (!t) return 0;
+    return Math.max(0.28, Math.min(1, kmh / t.ref));
+  }
+
+  /* 지금 이 사람의 속도(km/h). 서버값 → 좌표 차이 계산 → 평활 순서. */
+  function speedOf(m) {
+    if (!m) return 0;
+    const live = state.pinLive.get(m.user_id);
+    if (live && live.kmh != null) return live.kmh;
+    const raw = (typeof m.speed_kmh === 'number' && isFinite(m.speed_kmh)) ? m.speed_kmh : null;
+    return raw != null && raw > 0 ? raw : 0;
+  }
+
+  /* 좌표가 새로 들어올 때마다 속도·방향을 갱신한다.
+     · 움직인 거리가 2m 미만이면 '그자리'로 보고 8초 뒤 0 으로 떨어뜨린다.
+     · 서버 속도가 있으면 그 값을, 없으면 거리/시간으로 계산한 값을 쓴다. */
+  function trackLive(m, now) {
+    if (!m || !m.user_id || m.lat == null || m.lng == null || !isFinite(m.lat) || !isFinite(m.lng)) return;
+    const t = now || Date.now();
+    const prev = state.pinLive.get(m.user_id);
+    const raw = (typeof m.speed_kmh === 'number' && isFinite(m.speed_kmh) && m.speed_kmh >= 0) ? m.speed_kmh : null;
+    let next = { lat: Number(m.lat), lng: Number(m.lng), t: t, kmh: 0, head: prev ? prev.head : null };
+
+    if (!prev) {
+      next.kmh = raw != null ? raw : 0;
+      state.pinLive.set(m.user_id, next);
+      return;
+    }
+
+    const d = haversine(prev, next);
+    const dt = (t - prev.t) / 1000;
+    const moved = d >= 2;
+
+    let measured = null;
+    if (moved && dt >= 0.8 && dt <= 120) {
+      const calc = (d / dt) * 3.6;
+      if (calc <= 220) measured = calc;
+      if (d >= 3) next.head = bearingDeg(prev, next);
+    }
+
+    let base;
+    if (raw != null && raw >= MOVE_KMH) base = raw;
+    else if (measured != null) base = measured;
+    else if (raw != null) base = raw;
+    else base = prev.kmh || 0;
+
+    /* 정지 판정: 8초 넘게 2m 안에 머물렀으면 속도 0 */
+    if (!moved && t - prev.t > 8000) base = 0;
+
+    base = Math.max(0, Math.min(SPEED_MAX_KMH, base));
+    const smooth = (prev.kmh > 0 && base > 0) ? (prev.kmh * (1 - SPEED_EMA) + base * SPEED_EMA) : base;
+    next.kmh = smooth < 1.2 ? 0 : smooth;
+    /* 움직이지 않았으면 '마지막으로 움직인 시각'을 유지해야 정지 판정이 된다 */
+    if (!moved) next.t = prev.t;
+    state.pinLive.set(m.user_id, next);
+  }
+
+  function bearingDeg(a, b) {
+    const φ1 = a.lat * Math.PI / 180;
+    const φ2 = b.lat * Math.PI / 180;
+    const Δλ = (b.lng - a.lng) * Math.PI / 180;
+    const y = Math.sin(Δλ) * Math.cos(φ2);
+    const x = Math.cos(φ1) * Math.sin(φ2) - Math.sin(φ1) * Math.cos(φ2) * Math.cos(Δλ);
+    return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
   }
 
   function speedText(m) {
-    if (!m || m.speed_kmh == null || !isFinite(m.speed_kmh)) return '';
-    const k = moveKind(m.speed_kmh);
+    const kmh = speedOf(m);
+    const k = moveKind(kmh);
     if (!k) return '';
-    return k.ico + ' ' + Math.max(1, Math.round(m.speed_kmh)) + 'km/h';
+    return k.ico + ' ' + Math.max(1, Math.round(kmh)) + 'km/h';
   }
 
   function activityText(m) {
@@ -542,6 +634,14 @@
     routeCasing: null,        // 동선 테두리 폴리라인(다크 지도에서 색 반전용)
     markers: new Map(),
     markerSig: new Map(),
+    pinTween: new Map(),   // user_id → { from, to, t0, dur } 진행 중인 핀 이동
+    pinLive: new Map(),    // user_id → { lat, lng, t, kmh, head } 마지막으로 본 위치·속도·방향
+    animId: null,          // rAF 핸들
+    feedTimer: null,       // 친구 위치 빠른 갱신 타이머
+    lastFeedAt: 0,         // 마지막으로 친구 목록을 받아온 시각
+    lastPubPos: null,      // 마지막으로 서버에 보낸 좌표
+    rtSignals: 0,          // 받은 실시간 신호 수(검증용)
+    lastGroupsAt: 0,       // 그룹 목록을 마지막으로 받아온 시각
     routeGroup: null,
     routeFor: null,
     routeView: null,       // 상세 동선을 보고 있는 사용자 user_id
@@ -1321,6 +1421,7 @@
         console.warn('[우리끼리] feed', e);
       } finally {
         state.feedReq = null;
+        state.lastFeedAt = Date.now();
         if (state.feedQueued) {
           state.feedQueued = false;
           setTimeout(() => refreshFeed(), 400);
@@ -2128,8 +2229,8 @@
   }
 
   function pinSignature(m) {
-    const act = activityText(m);
     const auto = autoStatusOf(m);
+    const since = staySinceOf(m);
     return [
       m.user_id, m.nickname, m.emoji, m.status_text, m.color,
       avatarUrlOf(m) ? 'p' : '',
@@ -2137,11 +2238,14 @@
       isStale(m) ? 's' : '',
       state.selected === m.user_id ? 'sel' : '',
       state.me && m.user_id === state.me.user_id ? 'me' : '',
-      act ? act.kind + act.text : '',
+      since ? stayChip(since) : '',
       batteryText(m),
     ].join('|');
   }
 
+  /* 핀 모양 — 이름·상태·배터리처럼 잘 안 바뀌는 것만 담당합니다.
+     속도 배지·aura·꼬리는 paintPinLive() 가 아이콘을 다시 만들지 않고 제자리에서 바꿉니다.
+     (3초마다 아이콘을 다시 만들면 CSS 애니메이션이 끊겨 깜박입니다) */
   function buildPinIcon(m) {
     const isMe = !!state.me && m.user_id === state.me.user_id;
     const stale = isStale(m) && !isMe;
@@ -2153,19 +2257,22 @@
 
     const auto = autoStatusOf(m);
     const label = m.status_text || (auto ? auto.label : '');
-    const act = activityText(m);
+    const since = staySinceOf(m);
     const batt = batteryText(m);
 
-    const meta = (act || batt)
+    const meta = (since || batt)
       ? '<span class="pin-meta">'
-        + (act ? '<span class="pin-chip pin-chip--' + act.kind + '">' + esc(act.text) + '</span>' : '')
+        + (since ? '<span class="pin-chip pin-chip--stay">⏱ ' + esc(stayChip(since)) + '</span>' : '')
         + (batt ? '<span class="pin-chip">' + esc(batt) + '</span>' : '')
         + '</span>'
       : '';
 
     const html = '<div class="' + cls + '" style="--pin:' + esc(m.color || colorFor(m.user_id)) + '">'
-      + '<div class="' + avatarClass('pin-dot', m) + onlineCls(m) + '" style="' + avatarStyleOf(m) + '">' + esc(initialOf(m.nickname))
-      + '<span class="pin-emoji">' + esc(m.emoji || '🙂') + '</span>' + onlineBadge(m) + '</div>'
+      + '<span class="pin-aura" aria-hidden="true"></span>'
+      + '<span class="pin-trail" aria-hidden="true"></span>'
+      + '<span class="pin-speed" data-tier="" hidden><i>🚶</i><b>0</b><em>km/h</em></span>'
+      + '<div class="pin-bob"><div class="' + avatarClass('pin-dot', m) + onlineCls(m) + '" style="' + avatarStyleOf(m) + '">' + esc(initialOf(m.nickname))
+      + '<span class="pin-emoji">' + esc(m.emoji || '🙂') + '</span>' + onlineBadge(m) + '</div></div>'
       + '<div class="pin-tag"><span class="pin-name">' + esc(m.nickname)
       + (isMe ? '<em class="pin-me">나</em>' : '') + '</span>'
       + (label ? '<span class="pin-status">' + esc(label) + '</span>' : '')
@@ -2173,6 +2280,95 @@
       + '</div></div>';
 
     return L.divIcon({ className: 'pin-host', html, iconSize: [76, 76], iconAnchor: [38, 38] });
+  }
+
+  /* ── 핀 위에 바로 그리는 '살아 있는' 부분: 속도 배지 · aura · 꼬리 · 기울기 ── */
+  function paintPinLive(marker, m) {
+    let host = null;
+    try { host = marker && marker.getElement ? marker.getElement() : null; } catch (e) { host = null; }
+    if (!host) return;
+    const pin = host.querySelector('.pin');
+    if (!pin) return;
+
+    const kmh = speedOf(m);
+    const tier = moveKind(kmh);
+    const k = speedRatio(kmh);
+    const live = state.pinLive.get(m.user_id);
+    const rot = (live && live.head != null) ? live.head : 0;
+    const rotStr = Math.round(rot) + 'deg';
+
+    const tierKey = tier ? tier.key : '';
+    if (pin.getAttribute('data-tier') !== tierKey) pin.setAttribute('data-tier', tierKey);
+    if (pin.classList.contains('is-moving') !== !!tier) pin.classList.toggle('is-moving', !!tier);
+    pin.style.setProperty('--k', k.toFixed(2));
+    pin.style.setProperty('--rot', rotStr);
+
+    const tilt = tier ? Math.max(-10, Math.min(10, Math.round((rot > 180 ? rot - 360 : rot) / 14))) : 0;
+    pin.style.setProperty('--tilt', tilt + 'deg');
+
+    const badge = pin.querySelector('.pin-speed');
+    if (badge) {
+      if (!tier) {
+        if (!badge.hidden) badge.hidden = true;
+      } else {
+        if (badge.hidden) badge.hidden = false;
+        const num = String(Math.max(1, Math.round(kmh)));
+        const b = badge.querySelector('b');
+        if (b && b.textContent !== num) b.textContent = num;
+        const ico = badge.querySelector('i');
+        if (ico && ico.textContent !== tier.ico) ico.textContent = tier.ico;
+        if (badge.getAttribute('data-tier') !== tier.key) badge.setAttribute('data-tier', tier.key);
+      }
+    }
+  }
+
+  /* ── 핀 부드러운 이동 (requestAnimationFrame) ──
+     새 좌표가 오면 지금 화면에 있는 위치에서 목표까지 ease-out 으로 잇습니다.
+     중간에 또 새 좌표가 와도 '지금 그려진 위치'에서 출발하므로 튀지 않습니다. */
+  function startPinAnim() {
+    if (state.animId) return;
+    const perfNow = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
+    const step = () => {
+      state.animId = null;
+      const now = perfNow();
+      let alive = false;
+      for (const [id, tw] of Array.from(state.pinTween.entries())) {
+        const mk = state.markers.get(id);
+        if (!mk) { state.pinTween.delete(id); continue; }
+        const p = tw.dur <= 0 ? 1 : Math.min(1, (now - tw.t0) / tw.dur);
+        const e = 1 - Math.pow(1 - p, 3);
+        mk.setLatLng([
+          tw.from.lat + (tw.to.lat - tw.from.lat) * e,
+          tw.from.lng + (tw.to.lng - tw.from.lng) * e,
+        ]);
+        if (p >= 1) state.pinTween.delete(id); else alive = true;
+      }
+      if (alive) state.animId = requestAnimationFrame(step);
+    };
+    state.animId = requestAnimationFrame(step);
+  }
+
+  function movePinTo(marker, m) {
+    const id = m.user_id;
+    const lat = Number(m.lat);
+    const lng = Number(m.lng);
+    const cur = state.pinTween.get(id);
+    if (cur && Math.abs(cur.to.lat - lat) < 1e-9 && Math.abs(cur.to.lng - lng) < 1e-9) return;
+
+    let from = null;
+    try { const ll = marker.getLatLng(); from = { lat: ll.lat, lng: ll.lng }; } catch (e) { from = null; }
+    if (!from) { marker.setLatLng([lat, lng]); return; }
+
+    const d = haversine(from, { lat, lng });
+    if (!isFinite(d) || d < 0.7) {
+      state.pinTween.delete(id);
+      marker.setLatLng([lat, lng]);
+      return;
+    }
+    const dur = Math.max(TWEEN_MIN_MS, Math.min(TWEEN_MAX_MS, 380 + d * 14));
+    const perfNow = (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
+    state.pinTween.set(id, { from, to: { lat, lng }, t0: perfNow(), dur });
+    startPinAnim();
   }
 
   function renderPins() {
@@ -2184,13 +2380,16 @@
         marker.remove();
         state.markers.delete(id);
         state.markerSig.delete(id);
+        state.pinTween.delete(id);
       }
       return;
     }
 
+    const now = Date.now();
     for (const m of visiblePeople()) {
       if (!isFinite(m.lat) || !isFinite(m.lng) || m.lat == null) continue;
       seen.add(m.user_id);
+      trackLive(m, now);
 
       const sig = pinSignature(m);
       const existing = state.markers.get(m.user_id);
@@ -2205,12 +2404,15 @@
         marker.on('click', () => { openMember(m.user_id); });
         state.markers.set(m.user_id, marker);
         state.markerSig.set(m.user_id, sig);
+        state.pinTween.delete(m.user_id);
+        paintPinLive(marker, m);
       } else {
-        existing.setLatLng([m.lat, m.lng]);
+        movePinTo(existing, m);
         if (state.markerSig.get(m.user_id) !== sig) {
           existing.setIcon(buildPinIcon(m));
           state.markerSig.set(m.user_id, sig);
         }
+        paintPinLive(existing, m);
       }
     }
 
@@ -2219,6 +2421,8 @@
         marker.remove();
         state.markers.delete(id);
         state.markerSig.delete(id);
+        state.pinTween.delete(id);
+        state.pinLive.delete(id);
       }
     }
   }
@@ -2969,7 +3173,7 @@
       const pts = historyFor(m.user_id).filter((p) => p.t > Date.now() - LIVE_TRAIL_MS);
       if (pts.length < 2) continue;
 
-      const moving = m.speed_kmh != null && isFinite(m.speed_kmh) && m.speed_kmh >= MOVE_KMH;
+      const moving = speedOf(m) >= MOVE_KMH;
       const hadTrail = state.liveRoutes.has(m.user_id);
       const lastT = pts[pts.length - 1].t;
       const recent = lastT && Date.now() - lastT < 3 * 60 * 1000;
@@ -3007,10 +3211,10 @@
   }
 
   function speedLong(m) {
-    if (m.speed_kmh == null || !isFinite(m.speed_kmh)) return '측정 중';
-    const k = moveKind(m.speed_kmh);
-    if (!k) return '정지 중';
-    return k.ico + ' ' + Math.max(1, Math.round(m.speed_kmh)) + 'km/h · ' + k.label;
+    const kmh = speedOf(m);
+    const k = moveKind(kmh);
+    if (!k || !(kmh > 0)) return '정지 중';
+    return k.ico + ' ' + Math.max(1, Math.round(kmh)) + 'km/h · ' + k.label;
   }
 
   function stayLong(m) {
@@ -3961,7 +4165,11 @@
       toast('내 위치를 찾았어요', 1600);
     }
 
-    if (now - state.lastPublish > REFRESH_MS * 0.8 && added) publishMe(false); else saveMe();
+    /* v24: 이동 중이면 3초, 멈춰 있으면 20초 간격으로 보낸다.
+       (화면에 그리는 것과 서버로 보내는 것을 분리 → 친구 지도에서도 빨리 움직임) */
+    const movedFromPub = state.lastPubPos ? haversine(state.lastPubPos, { lat, lng }) : 999;
+    const gap = movedFromPub >= PUBLISH_MIN_MOVE_M ? PUBLISH_MOVING_MS : PUBLISH_IDLE_MS;
+    if (now - state.lastPublish >= gap) publishMe(false); else saveMe();
   }
 
   function onGeoError(err, silent) {
@@ -4053,7 +4261,7 @@
         },
         coarse
           ? { enableHighAccuracy: false, timeout: 20000, maximumAge: 60000 }
-          : { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 }
+          : { enableHighAccuracy: true, timeout: 12000, maximumAge: 2000 }
       );
     } catch (e) { state.watchId = null; }
   }
@@ -4071,6 +4279,7 @@
     applyBattery();
     state.me.updated_at = new Date().toISOString();
     state.lastPublish = Date.now();
+    state.lastPubPos = { lat: state.me.lat, lng: state.me.lng };
     saveMe();
     renderAll();
 
@@ -4166,7 +4375,7 @@
           String(state.me.nickname || ''),
           String(SUPABASE_URL || ''),
           String(SUPABASE_KEY || ''),
-          String(Math.round(REFRESH_MS / 1000))
+          String(Math.round(PUBLISH_MOVING_MS / 1000))
         );
       } else if (typeof B.stopSharing === 'function') {
         B.stopSharing();
@@ -4174,6 +4383,15 @@
     } catch (e) { }
   }
   window.__urikkiriSync = syncNativeSharing;
+  /* 실시간 이동 상태 확인용(콘솔 없이도 볼 수 있게) — 예: __urikkiriLive() */
+  window.__urikkiriLive = () => ({
+    version: APP_VERSION,
+    signals: state.rtSignals,
+    feedGap: nextFeedDelay(),
+    moving: Array.from(state.pinLive.entries())
+      .map(([id, v]) => ({ id, kmh: Math.round(v.kmh * 10) / 10, head: v.head == null ? null : Math.round(v.head) })),
+    tween: state.pinTween.size,
+  });
 
   async function setAuto(on) {
     state.auto = !!on;
@@ -4182,7 +4400,7 @@
     syncNativeSharing();
     if (state.auto) {
       startWatch();
-      toast('자동 갱신 ON · ' + Math.round(REFRESH_MS / 1000) + '초마다 위치를 보내요', 2200);
+      toast('자동 갱신 ON · 이동 중에는 ' + Math.round(PUBLISH_MOVING_MS / 1000) + '초마다 위치를 보내요', 2200);
       askLocation({ silent: true });
     } else {
       stopWatch();
@@ -4305,6 +4523,8 @@
     for (const id of state.friends.keys()) {
       rt.send(pairTopic(id), event, payload || {});
     }
+    /* 그룹 주소로는 신호를 보내지 않습니다 — 그룹에서 위치를 숨긴 사람의 움직임까지
+       새어 나갈 수 있어서요. 그룹 멤버는 4초 갱신(scheduleFeed)으로 따라잡습니다. */
   }
 
   const rt = (() => {
@@ -4344,8 +4564,10 @@
     }
 
     function handleBroadcast(topic, event, payload) {
+      state.rtSignals += 1;
       if (event === 'loc') {
-        scheduleFeedRefresh(900);
+        /* "누가 움직였다" 신호만 오므로 바로 위치를 다시 받아온다(0.15초 대기만) */
+        scheduleFeedRefresh(150);
       } else if (event === 'msg') {
         const friendId = topic.replace(/^pair-/, '').split('__').find((id) => id !== state.me.user_id);
         if (!friendId) return;
@@ -4460,7 +4682,12 @@
   function syncRealtime() {
     if (!state.me) return;
     const topics = ['friend-' + state.me.user_id];
-    for (const id of state.friends.keys()) topics.push(pairTopic(id));
+    for (const id of state.friends.keys()) {
+      topics.push(pairTopic(id));
+      /* v24: 안드로이드 앱(포그라운드 서비스)이 REST broadcast 로 보내는 신호 주소.
+         웹은 이 주소를 듣기만 하므로 서버 구조를 바꿀 필요가 없습니다. */
+      topics.push('sig-' + id);
+    }
     for (const id of state.groups.keys()) topics.push('grp-' + id);
     rt.setTopics(topics);
   }
@@ -4469,21 +4696,59 @@
   function startTimers() {
     stopTimers();
     state.tickTimer = setInterval(tick, REFRESH_MS);
+    scheduleFeed(0);
   }
 
   function stopTimers() {
     if (state.tickTimer) clearInterval(state.tickTimer);
     state.tickTimer = null;
+    if (state.feedTimer) clearTimeout(state.feedTimer);
+    state.feedTimer = null;
   }
 
-  async function tick() {
+  /* 친구 위치 갱신 루프 — 누군가 이동 중이면 4초, 아니면 10초, 화면이 꺼져 있으면 20초.
+     (v23까지는 무조건 10초 간격이라 친구 핀이 10초씩 건너뛰었습니다) */
+  function anyFriendMoving() {
+    for (const p of state.friends.values()) {
+      if (p.hidden) continue;
+      if (speedOf(p) >= MOVE_KMH) return true;
+    }
+    for (const p of state.groupPeople.values()) {
+      if (p.hidden) continue;
+      if (speedOf(p) >= MOVE_KMH) return true;
+    }
+    return false;
+  }
+
+  function nextFeedDelay() {
+    if (typeof document !== 'undefined' && document.hidden) return FEED_HIDDEN_MS;
+    const meMoving = state.me && speedOf(state.me) >= MOVE_KMH;
+    return (meMoving || anyFriendMoving()) ? FEED_FAST_MS : Math.max(REFRESH_MS, FEED_IDLE_MS);
+  }
+
+  function scheduleFeed(ms) {
+    if (state.feedTimer) clearTimeout(state.feedTimer);
+    state.feedTimer = setTimeout(() => {
+      state.feedTimer = null;
+      if (!state.joined) { scheduleFeed(FEED_IDLE_MS); return; }
+      const again = () => scheduleFeed(nextFeedDelay());
+      try { refreshFeed().then(again, again); } catch (e) { again(); }
+    }, typeof ms === 'number' ? ms : nextFeedDelay());
+  }
+
+  function tick() {
     if (!state.joined) return;
     syncNativeSharing();
     if (state.auto) {
-      if (state.watchId == null) askLocation({ silent: true });
-      else if (Date.now() - state.lastPublish > REFRESH_MS * 0.9) publishMe(false);
+      if (state.watchId == null) {
+        askLocation({ silent: true });
+        startWatch();
+      } else if (Date.now() - state.lastPublish > Math.max(REFRESH_MS, PUBLISH_IDLE_MS) * 1.5) {
+        publishMe(false);
+      }
     }
-    await refreshFeed();
+    /* 친구 위치는 scheduleFeed() 가 더 자주 받아옵니다 — 중복 호출만 막습니다 */
+    if (Date.now() - state.lastFeedAt > 6000) refreshFeed();
     pollPokes();
     renderTimes();
     if (state.routeView) refreshRouteView();
