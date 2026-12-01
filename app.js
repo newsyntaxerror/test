@@ -403,13 +403,23 @@
     return Math.max(0.28, Math.min(1, kmh / t.ref));
   }
 
-  /* 지금 이 사람의 속도(km/h). 서버값 → 좌표 차이 계산 → 평활 순서. */
+  /* 서버가 준 속도는 '최근 것'일 때만 믿습니다.
+     1분 넘게 갱신이 없으면 보내던 사람이 멈췄거나 앱이 꺼진 것이므로 속도 표시를 끕니다.
+     (멈추면 0을 보내지만, 앱이 꺼지면 마지막 값이 그대로 남기 때문) */
+  function freshSpeed(m) {
+    const raw = (m && typeof m.speed_kmh === 'number' && isFinite(m.speed_kmh) && m.speed_kmh > 0) ? m.speed_kmh : null;
+    if (raw == null) return 0;
+    const at = m.updated_at ? new Date(m.updated_at).getTime() : 0;
+    if (at && Date.now() - at > 60 * 1000) return 0;
+    return raw;
+  }
+
+  /* 지금 이 사람의 속도(km/h). 좌표 차이로 계산한 값 → 서버값 순서. */
   function speedOf(m) {
     if (!m) return 0;
     const live = state.pinLive.get(m.user_id);
     if (live && live.kmh != null) return live.kmh;
-    const raw = (typeof m.speed_kmh === 'number' && isFinite(m.speed_kmh)) ? m.speed_kmh : null;
-    return raw != null && raw > 0 ? raw : 0;
+    return freshSpeed(m);
   }
 
   /* 좌표가 새로 들어올 때마다 속도·방향을 갱신한다.
@@ -419,11 +429,11 @@
     if (!m || !m.user_id || m.lat == null || m.lng == null || !isFinite(m.lat) || !isFinite(m.lng)) return;
     const t = now || Date.now();
     const prev = state.pinLive.get(m.user_id);
-    const raw = (typeof m.speed_kmh === 'number' && isFinite(m.speed_kmh) && m.speed_kmh >= 0) ? m.speed_kmh : null;
+    const raw = freshSpeed(m) || null;
     let next = { lat: Number(m.lat), lng: Number(m.lng), t: t, kmh: 0, head: prev ? prev.head : null };
 
     if (!prev) {
-      next.kmh = raw != null ? raw : 0;
+      next.kmh = freshSpeed(m);
       state.pinLive.set(m.user_id, next);
       return;
     }
