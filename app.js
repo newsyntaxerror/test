@@ -22,7 +22,19 @@
   const REFRESH_MS = Math.max(5, Number(CFG.REFRESH_SECONDS) || 10) * 1000;
   const STALE_MS = 10 * 60 * 1000;                          // 10분 넘게 갱신 없으면 '오프라인'
   const PALETTE = ['#0fb9a3', '#f59e0b', '#6366f1', '#ec4899', '#8b5cf6', '#0ea5e9', '#ef4444', '#14b8a6'];
-  const APP_VERSION = 'v24';
+  const APP_VERSION = 'v25';
+
+  /* ── 안드로이드 앱(APK) 버전 ──
+     앱 안(WebView)에서만 window.AndroidBridge.appVersion() 이 있습니다.
+     최신 버전은 download/version.json 을 먼저 보고(값이 있으면 그걸 사용),
+     못 읽으면 아래 LATEST_APK_VERSION 상수를 씁니다. */
+  const LATEST_APK_VERSION = 'v24-android-1.0';
+  const APK_VERSION_JSON = './download/version.json';
+  const APK_LATEST = {
+    version: LATEST_APK_VERSION,
+    url: 'https://newsyntaxerror.github.io/test/download/urikkiri-v24.apk',
+    urlApp: 'https://github.com/newsyntaxerror/test/raw/gh-pages/download/urikkiri-v24.apk',
+  };
 
   /* ── 지도 스타일 — 벡터 지도(OpenFreeMap + MapLibre GL) ──
      도로·건물·지명을 벡터로 그려서 확대해도(레티나 DPR 3) 선과 글자가 깨지지 않습니다.
@@ -35,7 +47,7 @@
     + ' · <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a>'
     + ' · <a href="https://www.openmaptiles.org" target="_blank" rel="noopener">OpenMapTiles</a>';
   const OSM_TILE = { url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', attribution: MAP_ATTR_OSM, subdomains: 'abc' };
-  const vectorStyleUrl = (name) => './styles/' + name + '.json?v=24';
+  const vectorStyleUrl = (name) => './styles/' + name + '.json?v=25';
   const MAP_STYLES = {
     positron: {
       name: '미니멀', sub: 'Positron', dark: false, vector: 'positron',
@@ -617,7 +629,9 @@
     'mRouteBlock', 'mRouteSum', 'mRouteHint', 'mRouteOpen',
     'mPokeBlock', 'mPokeBtns', 'mMuteRow', 'mMute',
     'mPhotoInput', 'mPhotoPreview', 'mPhotoPick', 'mPhotoClear',
-    'mNotifState', 'mNotifAsk', 'appVer', 'appVerJoin',
+    'mNotifState', 'mNotifAsk', 'appVer', 'appVerJoin', 'apkJoinNote',
+    'appVerApk', 'apkVerNow', 'apkVerState', 'apkVerUpdate',
+    'apkUp', 'apkUpGo', 'apkUpText', 'apkUpCopy', 'apkUpClose',
     'notice', 'noticeIco', 'noticeTitle', 'noticeText', 'noticeClose', 'pokeLayer',
     'routeView', 'rvBack', 'rvClose', 'rvWho', 'rvMeta', 'rvTlToggle', 'rvTlLabel',
     'rvTimeline', 'rvTlCount', 'rvTlHide', 'rvTlList',
@@ -682,6 +696,7 @@
     geoDenied: false,
     geoFallback: false,    // 정밀 위치 실패 → 네트워크 위치로 받은 상태
     toastTimer: null,
+    apkDismissed: false,   // 이번에 연 동안만 닫기 (새로고침·앱 재실행 시 다시 안내)
     selectedEmoji: null,
     feedReq: null,
     feedQueued: false,
@@ -4406,6 +4421,161 @@
     tween: state.pinTween.size,
   });
 
+  /* ── 안드로이드 앱(APK) 버전 체크 ──
+     설치된 앱의 버전(AndroidBridge.appVersion)과 최신 APK 버전을 비교해서
+     구버전이면 화면에 업데이트 배너를 띄웁니다. 일반 브라우저에서는 브리지가
+     없으므로 아무 일도 일어나지 않습니다. */
+  function apkBridge() {
+    const B = window.AndroidBridge;
+    return (B && typeof B.appVersion === 'function') ? B : null;
+  }
+
+  /* "v23-android-1.0" → [23, 1, 0] 처럼 숫자만 뽑아 비교합니다. */
+  function apkVerParts(v) {
+    const hit = String(v || '').match(/\d+(?:\.\d+)*/g);
+    if (!hit) return null;
+    const nums = [];
+    hit.forEach((chunk) => chunk.split('.').forEach((n) => nums.push(parseInt(n, 10) || 0)));
+    return nums;
+  }
+
+  function apkVerCompare(a, b) {
+    const A = apkVerParts(a);
+    const B = apkVerParts(b);
+    if (!A || !B) return null;
+    const len = Math.max(A.length, B.length);
+    for (let i = 0; i < len; i += 1) {
+      const x = A[i] == null ? 0 : A[i];
+      const y = B[i] == null ? 0 : B[i];
+      if (x !== y) return x < y ? -1 : 1;
+    }
+    return 0;
+  }
+
+  function readInstalledApk() {
+    const B = apkBridge();
+    if (!B) return '';
+    try { return String(B.appVersion() || '').trim(); } catch (e) { return ''; }
+  }
+
+  async function loadLatestApk() {
+    try {
+      const res = await fetch(APK_VERSION_JSON + '?t=' + Date.now(), { cache: 'no-store' });
+      if (!res || !res.ok) return;
+      const j = await res.json();
+      if (!j) return;
+      if (typeof j.latest === 'string' && apkVerParts(j.latest)) APK_LATEST.version = j.latest.trim();
+      if (typeof j.url === 'string' && /^https?:\/\//i.test(j.url)) APK_LATEST.url = j.url;
+      if (typeof j.urlApp === 'string' && /^https?:\/\//i.test(j.urlApp)) APK_LATEST.urlApp = j.urlApp;
+    } catch (e) { /* 오프라인·파일 없음 → 상수 그대로 사용 */ }
+  }
+
+  function apkInfo() {
+    const installed = readInstalledApk();
+    const latest = APK_LATEST.version;
+    const cmp = installed ? apkVerCompare(installed, latest) : null;
+    return {
+      inApp: !!installed,
+      installed,
+      latest,
+      cmp,
+      outdated: cmp != null && cmp < 0,
+    };
+  }
+
+  /* "v23-android-1.0" → "v23" 처럼 짧게 */
+  function apkShort(v) {
+    const s = String(v || '').replace(/-android.*$/i, '');
+    return s || '—';
+  }
+
+  function paintApkStatus(info) {
+    const i = info || apkInfo();
+    if (el.appVerApk) el.appVerApk.hidden = !i.inApp;
+    if (el.apkVerNow) el.apkVerNow.textContent = i.inApp ? apkShort(i.installed) : '—';
+    if (el.apkVerState) {
+      el.apkVerState.textContent = !i.inApp ? ''
+        : i.outdated ? '새 버전 ' + apkShort(i.latest) + ' 있어요' : '최신 버전이에요';
+      el.apkVerState.classList.toggle('is-old', !!i.outdated);
+    }
+    if (el.apkVerUpdate) el.apkVerUpdate.hidden = !i.outdated;
+    if (el.apkJoinNote) {
+      el.apkJoinNote.hidden = !i.inApp;
+      el.apkJoinNote.textContent = !i.inApp ? '' : i.outdated ? ' · 앱 업데이트 있어요' : ' · 앱 최신';
+    }
+  }
+
+  function showApkBanner(info) {
+    const i = info || apkInfo();
+    if (!el.apkUp || !i.outdated || state.apkDismissed) return;
+    if (el.apkUpText) el.apkUpText.textContent = apkShort(i.installed) + ' → ' + apkShort(i.latest) + ' · 여기를 눌러 새 앱 받기';
+    if (el.apkUp.hidden) {
+      el.apkUp.hidden = false;
+      el.apkUp.classList.remove('is-in');
+      void el.apkUp.offsetWidth;
+      el.apkUp.classList.add('is-in');
+    }
+  }
+
+  function hideApkBanner() {
+    if (!el.apkUp) return;
+    el.apkUp.classList.remove('is-in');
+    el.apkUp.hidden = true;
+  }
+
+  async function checkApkVersion(opts) {
+    const o = opts || {};
+    if (o.load !== false) await loadLatestApk();
+    const info = apkInfo();
+    paintApkStatus(info);
+    if (info.outdated && !state.apkDismissed) showApkBanner(info);
+    else hideApkBanner();
+    if (info.outdated && o.notify) {
+      toast('새 앱 버전이 있어요 · ' + apkShort(info.installed) + ' → ' + apkShort(info.latest), 4200);
+    }
+    return info;
+  }
+
+  /* 앱(WebView) 안에서는 APK 다운로드가 막혀 있어서, 기본 브라우저로 넘어가는
+     GitHub 주소를 씁니다(앱은 newsyntaxerror.github.io 가 아니면 밖으로 넘겨요). */
+  function apkDownloadUrl() {
+    return apkBridge() ? (APK_LATEST.urlApp || APK_LATEST.url) : APK_LATEST.url;
+  }
+
+  function openApkDownload() {
+    const url = apkDownloadUrl();
+    let opened = null;
+    try { opened = window.open(url, '_blank'); } catch (e) { opened = null; }
+    if (!opened) {
+      try { location.href = url; } catch (e) { /* 그대로 둠 */ }
+    }
+    toast('새 앱을 받아 설치하면 ' + apkShort(APK_LATEST.version) + '이(가) 돼요', 3400);
+  }
+
+  async function copyApkLink() {
+    const ok = await copyText(apkDownloadUrl());
+    toast(ok ? '다운로드 주소를 복사했어요 — 브라우저 주소창에 붙여넣어 주세요' : '주소를 복사하지 못했어요', 3600);
+  }
+
+  function initApkVersion() {
+    paintApkStatus();
+    checkApkVersion({ notify: false });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible' || !apkBridge()) return;
+      state.apkDismissed = false;   // 앱을 다시 열면 안내를 다시 볼 수 있게
+      checkApkVersion();
+    });
+  }
+
+  /* 콘솔 확인용 — 예: __urikkiriApk() / __urikkiriApkCheck() */
+  window.__urikkiriApk = () => ({
+    installed: readInstalledApk(),
+    latest: APK_LATEST.version,
+    outdated: apkInfo().outdated,
+    url: apkDownloadUrl(),
+  });
+  window.__urikkiriApkCheck = () => checkApkVersion();
+
   async function setAuto(on) {
     state.auto = !!on;
     saveMe();
@@ -5033,6 +5203,10 @@
     el.btnCopy.addEventListener('click', copyMyLink);
     el.btnUpdate.addEventListener('click', manualUpdate);
     el.btnAuto.addEventListener('click', () => setAuto(!state.auto));
+    if (el.apkUpGo) el.apkUpGo.addEventListener('click', openApkDownload);
+    if (el.apkUpCopy) el.apkUpCopy.addEventListener('click', copyApkLink);
+    if (el.apkUpClose) el.apkUpClose.addEventListener('click', () => { state.apkDismissed = true; hideApkBanner(); });
+    if (el.apkVerUpdate) el.apkVerUpdate.addEventListener('click', () => { state.apkDismissed = false; checkApkVersion(); });
     el.fabLocate.addEventListener('click', focusMyLocation);
     if (el.btnMapStyle) {
       el.btnMapStyle.addEventListener('click', (e) => {
@@ -5347,6 +5521,7 @@
     bindEvents();
     if (el.appVer) el.appVer.textContent = APP_VERSION;
     if (el.appVerJoin) el.appVerJoin.textContent = APP_VERSION;
+    initApkVersion();
     ['pointerdown', 'keydown', 'touchstart'].forEach((ev) => {
       document.addEventListener(ev, initAudio, { once: true, passive: true });
     });
