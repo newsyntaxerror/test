@@ -25,7 +25,7 @@
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
 <link rel="stylesheet" href="./vendor/leaflet/leaflet.css">
 <link rel="stylesheet" href="./vendor/maplibre/maplibre-gl.css">
-<link rel="stylesheet" href="./styles.css?v=24">
+<link rel="stylesheet" href="./styles.css?v=25">
 <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
 <script>
   /* 화면 확인용: 콘솔 에러를 남겨 두면 개발자도구 없이도 읽을 수 있습니다. */
@@ -122,7 +122,7 @@
     </p>
 
     <p class="install-note">아이폰은 사파리 <b>공유 → 홈 화면에 추가</b>로 앱처럼 쓸 수 있어요.</p>
-    <p class="app-ver app-ver--join">우리끼리 <b id="appVerJoin">v23</b></p>
+    <p class="app-ver app-ver--join">우리끼리 <b id="appVerJoin">v25</b><span id="apkJoinNote" hidden></span></p>
   </div>
 </div>
 
@@ -278,6 +278,19 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+  <!-- 안드로이드 앱(APK) 새 버전 안내 — 앱 안에서만 뜨며, 최신이면 숨김 -->
+  <div class="apkup" id="apkUp" hidden role="alert">
+    <button class="apkup-go" id="apkUpGo" type="button">
+      <span class="apkup-ico" aria-hidden="true">⬆️</span>
+      <span class="apkup-body">
+        <b class="apkup-title">새 앱 버전이 있어요</b>
+        <span class="apkup-text" id="apkUpText">— → —</span>
+      </span>
+    </button>
+    <button class="apkup-mini" id="apkUpCopy" type="button" aria-label="다운로드 주소 복사" title="다운로드 주소 복사">⧉</button>
+    <button class="apkup-x" id="apkUpClose" type="button" aria-label="닫기">✕</button>
+  </div>
+
   <!-- 사람 상세 · 동선 -->
   <div class="modal" id="memberModal" hidden>
     <div class="modal-backdrop" data-close></div>
@@ -347,7 +360,12 @@
           <button class="btn btn--ghost" id="mNotifAsk" type="button">알림 켜기</button>
         </div>
 
-        <p class="app-ver">우리끼리 <b id="appVer">v23</b> · 수정할 때마다 버전이 올라가요</p>
+        <p class="app-ver">우리끼리 <b id="appVer">v25</b> · 수정할 때마다 버전이 올라가요</p>
+
+        <p class="app-ver app-ver--apk" id="appVerApk" hidden>
+          설치한 앱 <b id="apkVerNow">—</b> · <span class="apk-ver-state" id="apkVerState">—</span>
+          <button class="app-ver-btn" id="apkVerUpdate" type="button" hidden>업데이트</button>
+        </p>
 
         <div class="batt-edit" id="mBatt" hidden>
           <span class="field-label">배터리 표시 <em>이 브라우저는 배터리 정보를 막고 있어요</em></span>
@@ -536,7 +554,7 @@
 <script src="./vendor/leaflet/leaflet.js"></script>
 <script src="./vendor/maplibre/maplibre-gl.js"></script>
 <script src="./vendor/maplibre-gl-leaflet/leaflet-maplibre-gl.js"></script>
-<script src="./config.js?v=24"></script>
-<script src="./app.js?v=24"></script>
+<script src="./config.js?v=25"></script>
+<script src="./app.js?v=25"></script>
 </body>
 </html>
