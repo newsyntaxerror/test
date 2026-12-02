@@ -108,8 +108,34 @@
     return undefined;
   }
 
+  /* 다크 지도에서는 어두운 노선색이 배경에 묻히므로, 같은 색을 조금 밝게 만든 사본을 쓴다 */
+  let subwayDarkData = null;
+
+  function lightenColor(hex, k) {
+    const m = /^#([0-9a-f]{6})$/i.exec(String(hex || ''));
+    if (!m) return hex;
+    const n = parseInt(m[1], 16);
+    const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+    const mix = (v) => Math.round(v + (255 - v) * k);
+    return '#' + [mix(r), mix(g), mix(b)].map((v) => v.toString(16).padStart(2, '0')).join('');
+  }
+
+  function subwayDataFor(dark) {
+    if (!dark || !state.subway) return state.subway;
+    if (!subwayDarkData) {
+      subwayDarkData = Object.assign({}, state.subway, {
+        features: state.subway.features.map((f) => ({
+          type: 'Feature',
+          properties: Object.assign({}, f.properties, { c: lightenColor(f.properties.c, 0.45) }),
+          geometry: f.geometry,
+        })),
+      });
+    }
+    return subwayDarkData;
+  }
+
   function addSubwayLayers(glMap, dark) {
-    const data = state.subway;
+    const data = subwayDataFor(dark);
     if (!glMap || !data) return;
     let loaded = false;
     try { loaded = glMap.isStyleLoaded(); } catch (e) { loaded = false; }
@@ -753,6 +779,7 @@
     glLayer: null,            // 현재 벡터 지도 레이어(MapLibre GL)
     styleTimer: null,         // 벡터 스타일 로드 감시 타이머
     vecAttr: '',              // 벡터 지도 저작권 표시
+    ovpAt: 0,                 // 마지막으로 성공한 Overpass 주소(미러 전환용)
     subway: null,             // 지하철 선로 GeoJSON(한 번만 받아 둠)
     subwayLoad: null,         // 지하철 선로 요청 Promise
     routeCasing: null,        // 동선 테두리 폴리라인(다크 지도에서 색 반전용)
@@ -834,7 +861,12 @@
      · Nominatim 역지오코딩: 장소 이름이 없을 때 도로명·동 이름으로 채운다.
      · 좌표(소수 4자리) 캐시(메모리 + localStorage) + 1.2초 간격 큐 → 같은 곳을 두 번 묻지 않고 429 를 피한다. */
   const NOMINATIM_URL = 'https://nominatim.openstreetmap.org/reverse';
-  const OVERPASS_URL = 'https://overpass-api.de/api/interpreter';
+  /* v26: Overpass 주 서버가 붐빌 때(502·과부하) 다른 공개 미러로 넘어간다. 성공한 곳을 기억해 다음엔 그것부터 쓴다 */
+  const OVERPASS_URLS = [
+    'https://overpass-api.de/api/interpreter',
+    'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+    'https://overpass.kumi.systems/api/interpreter',
+  ];
   const PLACE_LS_KEY = 'urikkiri.places.v2';      // v26: 아파트 단지명 우선 판별로 캐시 키를 올림
   const PLACE_TTL_MS = 30 * 24 * 3600 * 1000;    // 찾은 곳은 30일 캐시
   const PLACE_FAIL_TTL_MS = 10 * 60 * 1000;      // 못 찾은 곳은 10분 뒤 다시 시도
@@ -954,7 +986,7 @@
   }
 
   async function fetchNearby(lat, lng) {
-    const q = '[out:json][timeout:8];('
+    const q = '[out:json][timeout:12];('
       + ['amenity', 'shop', 'tourism', 'office']
         .map((k) => 'nwr(around:' + PLACE_RADIUS_M + ',' + lat + ',' + lng + ')[' + k + '];').join('')
       + 'nwr(around:' + PLACE_RADIUS_M + ',' + lat + ',' + lng + ')[leisure~"^(park|garden|playground|nature_reserve)$"];'
@@ -962,13 +994,8 @@
       + 'nwr(around:' + PLACE_RADIUS_M + ',' + lat + ',' + lng + ')[railway~"^(station|subway_entrance|halt)$"];'
       + 'nwr(around:' + PLACE_RADIUS_M + ',' + lat + ',' + lng + ')[landuse=residential][name];'   // v26: 아파트 단지(주거 지역) 이름
       + ');out center tags 120;';
-    const res = await fetchT(OVERPASS_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
-      body: 'data=' + encodeURIComponent(q),
-    }, 6500);
-    if (!res || !res.ok) return null;
-    const data = await res.json();
+    const data = await overpassAsk(q);
+    if (!data) return null;
     return (data.elements || []).map((e) => {
       const tags = e.tags || {};
       const c = e.center || e;
@@ -979,6 +1006,27 @@
         dist: haversine({ lat, lng }, { lat: c.lat, lng: c.lon }),
       };
     }).filter(Boolean);
+  }
+
+  /* v26: Overpass 요청 — 주 서버가 과부하(502)면 미러로 넘어가고, 성공한 주소를 기억한다 */
+  async function overpassAsk(q) {
+    const n = OVERPASS_URLS.length;
+    for (let i = 0; i < n; i++) {
+      const idx = (state.ovpAt + i) % n;
+      let res = null;
+      try {
+        res = await fetchT(OVERPASS_URLS[idx], {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+          body: 'data=' + encodeURIComponent(q),
+        }, i === 0 ? 6000 : 9000);
+      } catch (e) { res = null; }
+      if (res && res.ok) {
+        state.ovpAt = idx;
+        try { return await res.json(); } catch (e) { return null; }
+      }
+    }
+    return null;
   }
 
   async function fetchReverse(lat, lng) {
