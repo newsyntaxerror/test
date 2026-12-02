@@ -1,12 +1,12 @@
 /* 우리끼리 서비스 워커 — 앱 껍데기만 캐시해서 홈 화면 앱처럼 빠르게 뜨게 합니다.
    지도 벡터 타일(OpenFreeMap)·글꼴·Supabase 요청은 캐시하지 않고 그대로 네트워크로 보냅니다. */
-const CACHE = 'urikkiri-v25';
+const CACHE = 'urikkiri-v26';
 const SHELL = [
   './',
   './index.html',
-  './styles.css?v=25',
-  './app.js?v=25',
-  './config.js?v=25',
+  './styles.css?v=26',
+  './app.js?v=26',
+  './config.js?v=26',
   './manifest.json',
   './vendor/leaflet/leaflet.css',
   './vendor/leaflet/leaflet.js',
@@ -17,6 +17,7 @@ const SHELL = [
   './styles/liberty.json',
   './styles/bright.json',
   './styles/dark.json',
+  './subway-lines.geojson?v=26',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/apple-touch-icon.png',

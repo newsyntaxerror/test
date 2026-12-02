@@ -22,7 +22,7 @@
   const REFRESH_MS = Math.max(5, Number(CFG.REFRESH_SECONDS) || 10) * 1000;
   const STALE_MS = 10 * 60 * 1000;                          // 10분 넘게 갱신 없으면 '오프라인'
   const PALETTE = ['#0fb9a3', '#f59e0b', '#6366f1', '#ec4899', '#8b5cf6', '#0ea5e9', '#ef4444', '#14b8a6'];
-  const APP_VERSION = 'v25';
+  const APP_VERSION = 'v26';
 
   /* ── 안드로이드 앱(APK) 버전 ──
      앱 안(WebView)에서만 window.AndroidBridge.appVersion() 이 있습니다.
@@ -47,7 +47,7 @@
     + ' · <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a>'
     + ' · <a href="https://www.openmaptiles.org" target="_blank" rel="noopener">OpenMapTiles</a>';
   const OSM_TILE = { url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', attribution: MAP_ATTR_OSM, subdomains: 'abc' };
-  const vectorStyleUrl = (name) => './styles/' + name + '.json?v=25';
+  const vectorStyleUrl = (name) => './styles/' + name + '.json?v=26';
   const MAP_STYLES = {
     positron: {
       name: '미니멀', sub: 'Positron', dark: false, vector: 'positron',
@@ -74,6 +74,101 @@
   function mapTileSource(key) {
     return MAP_STYLES[mapStyleKey(key)].fallback;
   }
+
+  /* ── v26. 지하철 호선별 선로 (무료 · 키 없음) ──
+     · subway-lines.geojson: OSM 노선(route=subway/light_rail/train)에서 뽑아 5자리 반올림·단순화한 선로
+     · 벡터 지도(MapLibre GL) 안에 GeoJSON 소스·레이어로 얹어 호선 공식 색으로 그린다.
+     · 스타일을 바꾸면 MapLibre 지도가 새로 만들어지므로, style 이 load 될 때마다 다시 얹는다. */
+  const SUBWAY_URL = './subway-lines.geojson?v=26';
+  const SUBWAY_SRC = 'subway-lines';
+  const SUBWAY_CASING = 'subway-lines-casing';
+  const SUBWAY_LINE = 'subway-lines-line';
+  const SUBWAY_MIN_ZOOM = 9;          // 이보다 축소하면 선로가 뭉쳐서 숨긴다
+
+  function loadSubwayData() {
+    if (state.subway) return Promise.resolve(state.subway);
+    if (state.subwayLoad) return state.subwayLoad;
+    state.subwayLoad = fetch(SUBWAY_URL, { cache: 'force-cache' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d && d.features && d.features.length) state.subway = d;
+        return state.subway;
+      })
+      .catch(() => null)
+      .then((d) => { if (!d) state.subwayLoad = null; return d; });
+    return state.subwayLoad;
+  }
+
+  /* 지명(심벌) 레이어 중 첫 번째 앞에 넣어야 역·지명 이름이 선로 위에 온다 */
+  function subwayFirstSymbol(glMap) {
+    const layers = (glMap.getStyle() || {}).layers || [];
+    for (let i = 0; i < layers.length; i++) {
+      if (layers[i].type === 'symbol') return layers[i].id;
+    }
+    return undefined;
+  }
+
+  function addSubwayLayers(glMap, dark) {
+    const data = state.subway;
+    if (!glMap || !data) return;
+    let loaded = false;
+    try { loaded = glMap.isStyleLoaded(); } catch (e) { loaded = false; }
+    if (!loaded) return;
+    const src = glMap.getSource(SUBWAY_SRC);
+    if (src) {
+      try { src.setData(data); } catch (e) {}
+      return;
+    }
+    try {
+      glMap.addSource(SUBWAY_SRC, { type: 'geojson', data: data });
+      const before = subwayFirstSymbol(glMap);
+      const casing = {
+        id: SUBWAY_CASING,
+        type: 'line',
+        source: SUBWAY_SRC,
+        minzoom: SUBWAY_MIN_ZOOM,
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': dark ? '#0b1220' : '#ffffff',
+          'line-opacity': dark ? 0.7 : 0.9,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2.4, 13, 4.6, 16, 8.4],
+        },
+      };
+      const line = {
+        id: SUBWAY_LINE,
+        type: 'line',
+        source: SUBWAY_SRC,
+        minzoom: SUBWAY_MIN_ZOOM,
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': ['coalesce', ['to-color', ['get', 'c']], '#6B7280'],
+          'line-opacity': 0.95,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1.2, 13, 2.6, 16, 5.4],
+        },
+      };
+      if (before) {
+        glMap.addLayer(casing, before);
+        glMap.addLayer(line, before);
+      } else {
+        glMap.addLayer(casing);
+        glMap.addLayer(line);
+      }
+    } catch (e) {}
+  }
+
+  /* 스타일 로드 직후 + 데이터가 늦게 도착했을 때 한 번 더 */
+  function addSubwayOnLoad(glMap, key) {
+    const dark = !!MAP_STYLES[key].dark;
+    addSubwayLayers(glMap, dark);
+    loadSubwayData().then(() => {
+      if (state.mapStyle !== key || !state.glLayer) return;
+      let cur = null;
+      try { cur = state.glLayer.getMaplibreMap(); } catch (e) { cur = null; }
+      if (cur !== glMap) return;
+      addSubwayLayers(glMap, dark);
+    });
+  }
+
   const EMOJIS = ['🙂', '🙌', '🏃', '🚇', '💼', '🏠', '🍜', '😴'];
   const POKE_EMOJIS = ['👋', '❤️', '☕', '📍', '😆'];
   const AUTO_STATUS_MIN_MS = 5 * 60 * 1000;    // 5분 이상 머문 곳은 자동 상태로
@@ -658,6 +753,8 @@
     glLayer: null,            // 현재 벡터 지도 레이어(MapLibre GL)
     styleTimer: null,         // 벡터 스타일 로드 감시 타이머
     vecAttr: '',              // 벡터 지도 저작권 표시
+    subway: null,             // 지하철 선로 GeoJSON(한 번만 받아 둠)
+    subwayLoad: null,         // 지하철 선로 요청 Promise
     routeCasing: null,        // 동선 테두리 폴리라인(다크 지도에서 색 반전용)
     markers: new Map(),
     markerSig: new Map(),
@@ -738,7 +835,7 @@
      · 좌표(소수 4자리) 캐시(메모리 + localStorage) + 1.2초 간격 큐 → 같은 곳을 두 번 묻지 않고 429 를 피한다. */
   const NOMINATIM_URL = 'https://nominatim.openstreetmap.org/reverse';
   const OVERPASS_URL = 'https://overpass-api.de/api/interpreter';
-  const PLACE_LS_KEY = 'urikkiri.places.v1';
+  const PLACE_LS_KEY = 'urikkiri.places.v2';      // v26: 아파트 단지명 우선 판별로 캐시 키를 올림
   const PLACE_TTL_MS = 30 * 24 * 3600 * 1000;    // 찾은 곳은 30일 캐시
   const PLACE_FAIL_TTL_MS = 10 * 60 * 1000;      // 못 찾은 곳은 10분 뒤 다시 시도
   const PLACE_GAP_MS = 1200;                     // API 예절: 초당 1회 이하
@@ -791,7 +888,7 @@
 
   /* 이름에 들어 있는 말로 업종을 한 번 더 다듬는다 (예: '스킨포유 NC백화점강서점' → 쇼핑몰) */
   const PLACE_NAME_RULES = [
-    [/아파트|아이파크|단지|빌라|오피스텔|맨션|주공|래미안|자이|힐스테이트|푸르지오|더샵/, 'home'],
+    [/아파트|아이파크|단지|빌라|오피스텔|맨션|주공|래미안|자이|힐스테이트|푸르지오|더샵|엘스|리센츠|트리지움|캐슬|위브|포레|베르|편한세상|SK뷰|데시앙/, 'home'],
     [/백화점|쇼핑몰|아울렛|플라자|프라자|몰$/, 'mall'],
     [/스타벅스|투썸|이디야|메가커피|커피빈|폴바셋|카페|커피/, 'cafe'],
     [/마트|편의점|GS25|CU|세븐일레븐|이마트|홈플러스|노브랜드/, 'store'],
@@ -863,12 +960,13 @@
       + 'nwr(around:' + PLACE_RADIUS_M + ',' + lat + ',' + lng + ')[leisure~"^(park|garden|playground|nature_reserve)$"];'
       + 'nwr(around:' + PLACE_RADIUS_M + ',' + lat + ',' + lng + ')[building~"^(apartments|residential|house|dormitory|commercial|retail)$"];'
       + 'nwr(around:' + PLACE_RADIUS_M + ',' + lat + ',' + lng + ')[railway~"^(station|subway_entrance|halt)$"];'
-      + ');out center tags 80;';
+      + 'nwr(around:' + PLACE_RADIUS_M + ',' + lat + ',' + lng + ')[landuse=residential][name];'   // v26: 아파트 단지(주거 지역) 이름
+      + ');out center tags 120;';
     const res = await fetchT(OVERPASS_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
       body: 'data=' + encodeURIComponent(q),
-    }, 4000);
+    }, 6500);
     if (!res || !res.ok) return null;
     const data = await res.json();
     return (data.elements || []).map((e) => {
@@ -925,15 +1023,31 @@
     return cat;
   }
 
+  /* v26. 아파트/주거 단지 이름인지 — 단지 안 작은 상가(부동산·공부방·편의점)보다 단지명을 먼저 보여준다.
+     · building=apartments 이거나, 주거 지역(landuse=residential) 이름이 단지명처럼 생겼을 때 */
+  const APT_NAME_RE = /아파트|단지|마을|빌라|타운|캐슬|자이|래미안|힐스테이트|푸르지오|더샵|아이파크|편한세상|주공|엘스|리센츠|트리지움|SK뷰|데시앙|위브|포레|베르|맨션|오피스텔|주택/;
+
+  function isApartmentPlace(p) {
+    const t = (p && p.tags) || {};
+    const name = String((p && p.name) || '').trim();
+    if (!name) return false;
+    if (t.building === 'apartments') return true;
+    if (t.landuse === 'residential') return APT_NAME_RE.test(name);
+    return catOfOsm(t) === 'home' && APT_NAME_RE.test(name);
+  }
+
   function combinePlace(pois, rev) {
     const addr = addrOf(rev);
     const list = (pois || []).slice().sort((a, b) => a.dist - b.dist);
-    const named = list.filter((p) => p.name && p.dist <= PLACE_RADIUS_M);
+    const named = list.filter((p) => p.name);
     const biz = named.filter((p) => { const c = catOfOsm(p.tags); return !!c && c !== 'home'; });
+    const apartments = named.filter(isApartmentPlace);
 
-    let pick = biz.filter((p) => p.dist <= 45)[0] || null;                          // 아주 가까운 매장·카페
+    // v26: 반경 안에 아파트 단지 이름이 있으면 단지 내 작은 상가보다 단지명을 우선한다.
+    let pick = apartments[0] || null;
+    if (!pick) pick = biz.filter((p) => p.dist <= 45)[0] || null;                                 // 아주 가까운 매장·카페
     if (!pick) pick = named.filter((p) => catOfOsm(p.tags) === 'home' && p.dist <= 70)[0] || null;  // 주거 건물
-    if (!pick) pick = biz[0] || null;                                               // 반경 안의 가장 가까운 곳
+    if (!pick) pick = biz[0] || null;                                                              // 반경 안의 가장 가까운 곳
 
     const revJunk = !!(rev && PLACE_SKIP_TYPE.test(String(rev.type || '')));
     const revCat = rev ? catOfOsm({ [rev.category || '']: rev.type || '' }) : null;
@@ -957,12 +1071,14 @@
     return { ok: false, name: '', cat: 'etc', addr, at: Date.now() };
   }
 
-  /* Nominatim 으로 먼저 찾고(빠름), 이름을 못 찾았을 때만 Overpass 로 주변 POI 를 뒤진다. */
+  /* Nominatim 으로 먼저 찾고(빠름), 이름이 상가면 그 안의 아파트 단지명이 더 맞을 수 있어
+     Overpass 로 주변을 한 번 더 본다. 단지명이 이미 나왔거나 이름을 못 찾았을 때는 그대로 쓴다. */
   async function fetchPlace(lat, lng) {
     let rev = null;
     try { rev = await fetchReverse(lat, lng); } catch (e) { rev = null; }
     const quick = combinePlace(null, rev);
-    if (quick && quick.ok) return quick;
+    const needNearby = !quick || !quick.ok || quick.cat !== 'home';
+    if (!needNearby) return quick;
 
     let pois = null;
     try { pois = await fetchNearby(lat, lng); } catch (e) { pois = null; }
@@ -2176,6 +2292,7 @@
             clearTimeout(state.styleTimer);
             state.styleTimer = null;
             if (el.mapStyleNote) el.mapStyleNote.hidden = true;
+            addSubwayOnLoad(glMap, next);   // v26: 지하철 호선 선로를 스타일 위에 얹는다
           });
           glMap.on('error', () => {
             if (state.mapStyle !== next || !state.glLayer) return;
