@@ -457,6 +457,16 @@ function validate(owner, p) {
   return true;
 }
 
+/* 입력을 고치면 오류 문구 지우기 */
+['A', 'B'].forEach((o) => {
+  const el = $(`#${o.toLowerCase()}Name`);
+  el.addEventListener('input', () => {
+    if (!el.value.trim()) return;
+    el.closest('.field').classList.remove('is-bad');
+    $(`#${o.toLowerCase()}NameErr`).classList.remove('is-on');
+  });
+});
+
 /* ─────────────────────────────────────────────────────────────────────
    ⑥ 1단계 : A 입력 → 링크
    ───────────────────────────────────────────────────────────────────── */
