@@ -11,6 +11,23 @@
 <meta property="og:type" content="website">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🧾</text></svg>">
 <link rel="stylesheet" href="styles.css">
+<script>
+/* 화면 오류 수집(디버그용). 콘솔에서 __xmasErrors 로 확인할 수 있습니다. */
+window.__xmasErrors = [];
+window.addEventListener('error', function (e) {
+  window.__xmasErrors.push('error: ' + (e.message || e.type) + ' @' + (e.filename || '') + ':' + (e.lineno || 0));
+});
+window.addEventListener('unhandledrejection', function (e) {
+  window.__xmasErrors.push('rejection: ' + e.reason);
+});
+(function () {
+  var ce = console.error;
+  console.error = function () {
+    try { window.__xmasErrors.push('console.error: ' + Array.prototype.join.call(arguments, ' ')); } catch (_) {}
+    ce.apply(console, arguments);
+  };
+})();
+</script>
 </head>
 <body>
 <div class="stars" id="stars" aria-hidden="true"></div>
