@@ -25,6 +25,8 @@
 
 *,*::before,*::after{ box-sizing:border-box; }
 
+[hidden]{ display:none !important; }
+
 html,body{ margin:0; padding:0; }
 
 body{
@@ -305,7 +307,7 @@ body{
   -webkit-tap-highlight-color:transparent;
 }
 .tcard__face{
-  position:relative; width:100%; height:100%;
+  position:relative; z-index:1; width:100%; height:100%;
   border-radius:9px; overflow:hidden;
   background:
     radial-gradient(120% 90% at 50% 0%, #fdf7e9 0%, #f2e7d1 46%, #e6d8bd 100%);
@@ -331,7 +333,7 @@ body{
   font-size:8.5px; font-weight:800; letter-spacing:-.01em; color:#4a4234;
 }
 .tcard__back{
-  position:absolute; inset:0; border-radius:9px; overflow:hidden;
+  position:absolute; inset:0; z-index:2; border-radius:9px; overflow:hidden;
   background:
     radial-gradient(80% 60% at 50% 20%, #17624a 0%, #0d3b2e 45%, #07241b 100%);
   border:1px solid rgba(217,181,121,.75);

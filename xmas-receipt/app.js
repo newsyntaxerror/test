@@ -486,20 +486,18 @@
   function renderDeck() {
     el.deck.innerHTML = '';
     const m = state.deck.length;
-    const spacing = m > 9 ? 23 : m > 5 ? 27 : 32;
-    const spread = Math.min(66, m * 5.4);
+    const perGap = m > 1 ? Math.min(21, 62 / (m - 1)) : 0;
+    const spread = perGap * (m - 1);
 
     state.deck.forEach((idx, i) => {
       const card = CARDS[idx];
-      const angle = m > 1 ? -spread / 2 + (spread / (m - 1)) * i : 0;
-      const dx = (i - (m - 1) / 2) * spacing;
-      const dy = -Math.abs(angle) * 0.42;
+      const angle = m > 1 ? -spread / 2 + perGap * i : 0;
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'tcard';
       b.dataset.idx = String(idx);
       b.style.zIndex = String(i + 1);
-      b.style.transform = `translate(${dx}px, ${dy}px) rotate(${angle}deg)`;
+      b.style.transform = `rotate(${angle}deg)`;
       b.setAttribute('aria-label', `타로 카드 ${i + 1} 뽑기`);
       b.innerHTML = `
         <div class="tcard__back"><span class="tcard__star">✦</span></div>
@@ -614,8 +612,7 @@
     const typeLine = pick(TYPE_POOL, rnd);
 
     const now = new Date();
-    const serial = `${String(now.getMonth() + 1)}${String(now.getDate())}-1225-${String(
-      1000 + Math.floor(rnd() * 8999))}`;
+    const serial = `${now.getFullYear()}-1225-${String(1000 + Math.floor(rnd() * 8999))}`;
 
     const res = {
       mode: state.mode,
