@@ -60,7 +60,7 @@ const CARDS = [
       </g>
       <path d="M108 250 q12 10 26 -2" stroke="#3b0f1c" stroke-opacity=".35" stroke-width="4" stroke-linecap="round" fill="none"/>
       <circle cx="120" cy="196" r="2" fill="#e6c273"/>`,
-    text: '두 사람 사이의 온도는 이미 충분해요. <연인> 카드는 말보다 손끝이 먼저인 하루를 권해요. 장갑 낀 손을 잡아도, 코끝이 빨개져도 좋으니 한 번 더 붙어서 걷는 거예요. 마음이 통하는 순간은 생각보다 조용히 옵니다.',
+    text: '두 사람 사이의 온도는 이미 충분해요. 「연인」 카드는 말보다 손끝이 먼저인 하루를 권해요. 장갑 낀 손을 잡아도, 코끝이 빨개져도 좋으니 한 번 더 붙어서 걷는 거예요. 마음이 통하는 순간은 생각보다 조용히 옵니다.',
     advice: '고백이나 사과를 미뤘다면 크리스마스 전날이 마지막 타이밍이에요. 짧게, 솔직하게.',
     comment: '24일 저녁엔 예약을 미리 걸어두세요. 이 카드가 나온 커플은 “집에서”보다 “밖에서”가 길해요.'
   },
@@ -77,7 +77,7 @@ const CARDS = [
       ${pine(56, 300, 1.5, .95)}${pine(184, 306, 1.1, .8)}
       ${snowGround(292, 0.14)}
       <path d="M0 322 Q 60 306 120 318 T 240 310" fill="none" stroke="#f7e6b4" stroke-opacity=".2" stroke-width="1"/>`,
-    text: '머리 위로 별이 쏟아지는 밤이에요. 두 사람 사이에 아직 말하지 못한 소원이 있다면 오늘 꺼내보세요. <별>은 “조금 느려도 괜찮다”고 말하는 카드예요. 서두르는 마음보다 오래 빛나는 마음이 이깁니다.',
+    text: '머리 위로 별이 쏟아지는 밤이에요. 두 사람 사이에 아직 말하지 못한 소원이 있다면 오늘 꺼내보세요. 「별」은 “조금 느려도 괜찮다”고 말하는 카드예요. 서두르는 마음보다 오래 빛나는 마음이 이깁니다.',
     advice: '밤 11시 이후, 창가에서 소원 하나씩 말해보기. 이번 주 안에요.',
     comment: '이 카드가 나온 커플은 밤 데이트가 길해요. 조명 낮은 곳, 사람 적은 골목을 골라보세요.'
   },
@@ -179,10 +179,14 @@ const CARDS = [
     sky: ['#0a2418', '#1d5236', '#061409'],
     art: `
       <circle cx="120" cy="160" r="84" fill="url(#PFX-glow)"/>
-      <path d="M104 166 q-14 -22 -6 -38 q8 -16 22 -10" fill="none" stroke="#f7e6b4" stroke-opacity=".85" stroke-width="4" stroke-linecap="round"/>
-      <path d="M104 166 q-22 -12 -28 -28" fill="none" stroke="#f7e6b4" stroke-opacity=".85" stroke-width="4" stroke-linecap="round"/>
-      <path d="M136 166 q14 -22 6 -38 q-8 -16 -22 -10" fill="none" stroke="#f7e6b4" stroke-opacity=".85" stroke-width="4" stroke-linecap="round"/>
-      <path d="M136 166 q22 -12 28 -28" fill="none" stroke="#f7e6b4" stroke-opacity=".85" stroke-width="4" stroke-linecap="round"/>
+      <g fill="none" stroke="#f7e6b4" stroke-opacity=".88" stroke-width="4" stroke-linecap="round">
+        <path d="M108 168 C 102 152, 96 146, 86 142"/>
+        <path d="M97 153 C 89 149, 84 141, 87 133"/>
+        <path d="M102 161 C 95 163, 88 161, 84 157"/>
+        <path d="M132 168 C 138 152, 144 146, 154 142"/>
+        <path d="M143 153 C 151 149, 156 141, 153 133"/>
+        <path d="M138 161 C 145 163, 152 161, 156 157"/>
+      </g>
       <ellipse cx="120" cy="188" rx="27" ry="30" fill="#c99b45"/>
       <ellipse cx="120" cy="207" rx="17" ry="14" fill="#e6c273"/>
       <circle cx="112" cy="196" r="3" fill="#2a1a08"/><circle cx="128" cy="196" r="3" fill="#2a1a08"/>
@@ -192,7 +196,7 @@ const CARDS = [
       <path d="M106 214 q14 26 28 0 l0 14 q-14 16 -28 0 z" fill="#8d2735"/>
       ${snowGround(300, 0.1)}
       ${[[62, 132, 2.2], [180, 126, 2.6], [72, 200, 1.8]].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#f7e6b4" fill-opacity=".7"/>`).join('')}`,
-    text: '힘은 세게 붙드는 게 아니라 오래 견디는 거예요. <힘> 카드는 두 사람이 서로의 느린 부분을 기다려줄 때 더 가까워진다고 말해요. 조급함이 관계를 흔들 때, 이 카드가 브레이크가 되어 줍니다.',
+    text: '힘은 세게 붙드는 게 아니라 오래 견디는 거예요. 「힘」 카드는 두 사람이 서로의 느린 부분을 기다려줄 때 더 가까워진다고 말해요. 조급함이 관계를 흔들 때, 이 카드가 브레이크가 되어 줍니다.',
     advice: '오늘은 이기려 하지 말고 한 번만 먼저 양보해보세요. 그게 이 카드의 사용법이에요.',
     comment: '이 카드가 나온 커플은 서두르지 마세요. 1월에 더 좋아지는 흐름이에요.'
   },
@@ -212,7 +216,7 @@ const CARDS = [
       </g>
       <path d="M158 290 l6 -20 6 20 -6 -6 z" fill="#e6c273" fill-opacity=".6"/>
       ${[[62, 120, 2.2], [180, 132, 2.6], [70, 188, 1.8], [176, 196, 2]].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#f7e6b4" fill-opacity=".7"/>`).join('')}`,
-    text: '종소리가 울리면 마음이 정리돼요. 오래 묵힌 서운함이 있다면 이번 크리스마스에 울려 보내세요. <종>은 용서와 새로운 시작의 카드예요. 사과는 지는 게 아니라 관계를 다시 켜는 스위치예요.',
+    text: '종소리가 울리면 마음이 정리돼요. 오래 묵힌 서운함이 있다면 이번 크리스마스에 울려 보내세요. 「종」은 용서와 새로운 시작의 카드예요. 사과는 지는 게 아니라 관계를 다시 켜는 스위치예요.',
     advice: '짧은 문자 하나로 충분해요. “그때 내가 좀 심했지”부터 시작해보세요.',
     comment: '이 카드가 나온 커플은 24일 전에 한 번 정리하고 만나세요. 미뤄둔 얘기가 발목을 잡아요.'
   }
@@ -257,6 +261,7 @@ function fnv1a(str) {
   return h >>> 0;
 }
 const norm = (s) => (s || '').toLowerCase().replace(/\s+/g, '');
+const honorific = (n) => { const t = (n || '').trim(); return t.endsWith('님') ? t : `${t}님`; };
 const personKey = (p) => `${norm(p.name)}|${p.birth || ''}|${(p.keywords || []).slice().sort().join(',')}`;
 
 function computeResult(a, b) {
@@ -462,7 +467,7 @@ $('#formA').addEventListener('submit', (e) => {
   state.a = a;
   const url = buildInviteURL(a);
   $('#linkOut').value = url;
-  $('#shareWho').textContent = a.name;
+  $('#shareWho').textContent = honorific(a.name);
   showScreen('screen-share');
 });
 
@@ -475,7 +480,7 @@ $('#shareBtn').addEventListener('click', async () => {
   const url = $('#linkOut').value;
   const shareData = {
     title: '크리스마스 커플 즉석복권 타로 🎄',
-    text: `${state.a ? state.a.name : '나'}님이 보낸 크리스마스 궁합 복권이 도착했어요!`,
+    text: `${state.a ? state.a.name : '나'}의 크리스마스 궁합 복권이 도착했어요!`,
     url
   };
   if (navigator.share) {
@@ -687,6 +692,13 @@ function drawFoil(w, h) {
     ctx.stroke();
   }
   ctx.restore();
+
+  // 은은한 금속 비네트
+  const vg = ctx.createRadialGradient(w * 0.5, h * 0.45, Math.min(w, h) * 0.15, w * 0.5, h * 0.5, Math.max(w, h) * 0.78);
+  vg.addColorStop(0, 'rgba(255,255,255,0)');
+  vg.addColorStop(1, 'rgba(104,62,6,.22)');
+  ctx.fillStyle = vg;
+  ctx.fillRect(0, 0, w, h);
 
   // 테두리
   ctx.save();
@@ -1013,6 +1025,25 @@ function wrapLines(c, text, maxW) {
   return lines;
 }
 
+/* maxLines 줄까지만 그리고 넘치면 말줄임 */
+function fitLines(c, text, maxW, maxLines) {
+  const lines = wrapLines(c, text, maxW);
+  if (lines.length <= maxLines) return lines;
+  const out = lines.slice(0, maxLines);
+  let last = out[maxLines - 1];
+  while (last.length > 1 && c.measureText(`${last}…`).width > maxW) {
+    last = last.slice(0, -1);
+  }
+  out[maxLines - 1] = `${last.replace(/[\s,·]+$/, '')}…`;
+  return out;
+}
+
+/* 카드 해석을 앞 두 문장으로 줄이기 */
+function twoSentences(text) {
+  const parts = text.match(/[^.]+\.["”]?/g) || [text];
+  return parts.slice(0, 2).join(' ').trim();
+}
+
 async function buildResultImage() {
   const W = 900, H = 1320;
   const c = document.createElement('canvas');
@@ -1110,9 +1141,9 @@ async function buildResultImage() {
 
   // 해석
   x.fillStyle = '#4b3c28';
-  x.font = '500 23px -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
-  const lines = wrapLines(x, card.text, W - 170).slice(0, 3);
-  lines.forEach((ln, i) => x.fillText(ln, W / 2, 1056 + i * 36));
+  x.font = '500 22px -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
+  const lines = fitLines(x, twoSentences(card.text), W - 180, 3);
+  lines.forEach((ln, i) => x.fillText(ln, W / 2, 1054 + i * 34));
 
   // 데이트 추천
   x.fillStyle = '#7a1f2d';
@@ -1120,8 +1151,8 @@ async function buildResultImage() {
   drawSpaced(x, 'CHRISTMAS DATE IDEA', W / 2, 1178, 2.6);
   x.fillStyle = '#6d5c40';
   x.font = '500 20px -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
-  const dl = wrapLines(x, idea, W - 190).slice(0, 2);
-  dl.forEach((ln, i) => x.fillText(ln, W / 2, 1210 + i * 30));
+  const dl = fitLines(x, idea, W - 200, 2);
+  dl.forEach((ln, i) => x.fillText(ln, W / 2, 1208 + i * 30));
 
   // 푸터
   x.fillStyle = 'rgba(120,95,50,.55)';
@@ -1228,14 +1259,14 @@ function init() {
   if (invite) {
     state.invite = invite;
     state.isTest = new URLSearchParams(location.search).get('t') === '1';
-    $('#invName').textContent = invite.name;
+    $('#invName').textContent = honorific(invite.name);
     const bits = [];
     if (invite.birth) bits.push(invite.birth.replace(/-/g, '.'));
     if (invite.keywords.length) bits.push(invite.keywords.join(' · '));
     $('#invMeta').textContent = bits.length
-      ? `${invite.name}님의 정보 · ${bits.join(' / ')}`
+      ? `${honorific(invite.name)}의 정보 · ${bits.join(' / ')}`
       : '당신의 이름과 생일만 알려주면 바로 긁을 수 있어요.';
-    document.title = `${invite.name}님의 크리스마스 궁합 복권 🎄`;
+    document.title = `${honorific(invite.name)}의 크리스마스 궁합 복권 🎄`;
     showScreen('screen-join');
     if (state.isTest) {
       setTimeout(() => { $('#bName').focus(); }, 300);
