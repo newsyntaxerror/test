@@ -414,6 +414,7 @@
     startBtn: $('startBtn'),
     drawMode: $('drawMode'),
     deck: $('deck'),
+    deckwrap: document.querySelector('.deckwrap'),
     slots: $('slots'),
     pickCount: $('pickCount'),
     toReceipt: $('toReceiptBtn'),
@@ -501,7 +502,7 @@
       b.setAttribute('aria-label', `타로 카드 ${i + 1} 뽑기`);
       b.innerHTML = `
         <div class="tcard__back"><span class="tcard__star">✦</span></div>
-        <div class="tcard__face">
+        <div class="tcard__face" aria-hidden="true">
           <span class="tcard__num">${card.no}</span>
           <svg class="tcard__art" viewBox="0 0 120 170" aria-hidden="true">${ART[card.art] || ''}</svg>
           <span class="tcard__name">${card.name}</span>
@@ -511,7 +512,6 @@
     });
     el.deck.dataset.count = String(m);
   }
-
   function pickCard(idx, btn) {
     if (state.picked.length >= 3) return;
     if (state.picked.indexOf(idx) !== -1) return;
@@ -542,6 +542,7 @@
       if (state.picked.length >= 3) {
         el.deck.style.opacity = '0';
         el.deck.style.pointerEvents = 'none';
+        el.deckwrap.classList.add('is-done');
         el.toReceipt.hidden = false;
         el.toReceipt.scrollIntoView({ behavior: 'smooth', block: 'center' });
       } else {
@@ -883,7 +884,7 @@
       c.strokeRect(PAD + 5, y, bw, bh);
       c.fillStyle = RC.burg;
       c.font = `800 12px ${FONT.mono}`;
-      c.fillText('⚠ 싸움 주의보', PAD + 20, y + 26);
+      c.fillText('▲ 싸움 주의보', PAD + 20, y + 26);
       c.fillStyle = RC.ink;
       c.font = `600 16px ${FONT.sans}`;
       wl.forEach((ln, i) => c.fillText(ln, PAD + 20, y + 52 + i * 26));
@@ -918,7 +919,7 @@
     c.fillStyle = RC.ink;
     c.font = `700 19px ${FONT.sans}`;
     c.textAlign = 'right';
-    c.fillText(res.mode === 'solo' ? '설렘 1건  ₩ 0' : '사랑 1건  ₩ 0', W - PAD, y);
+    c.fillText(res.mode === 'solo' ? '설렘 1건   0원' : '사랑 1건   0원', W - PAD, y);
     y += 26;
     c.textAlign = 'left';
     c.fillStyle = RC.ink2;
@@ -958,7 +959,7 @@
     c.textAlign = 'left';
 
     // 2) 최종 캔버스: 종이 + 톱니 테두리 + 내용
-    const contentBottom = y + 30;
+    const contentBottom = y + 46;
     const H = Math.ceil(contentBottom + 14);
 
     const out = document.createElement('canvas');
@@ -1134,6 +1135,7 @@
     el.drawMode.textContent = state.mode === 'solo' ? 'SOLO SCAN' : 'COUPLE SCAN';
     el.pickCount.textContent = '0';
     el.toReceipt.hidden = true;
+    el.deckwrap.classList.remove('is-done');
     el.deck.style.opacity = '1';
     el.deck.style.pointerEvents = '';
     [...el.slots.children].forEach((s, i) => {

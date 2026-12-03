@@ -287,7 +287,9 @@ body{
 .deckwrap{
   position:relative; height:296px; margin:0 -8px;
   touch-action:pan-y;
+  transition:height .45s cubic-bezier(.2,.8,.2,1);
 }
+.deckwrap.is-done{ height:70px; }
 .deck{ position:absolute; inset:0; }
 .deck__shadow{
   position:absolute; left:50%; bottom:26px; transform:translateX(-50%);
@@ -458,10 +460,10 @@ body{
 }
 .sum__ico svg{ width:80%; height:auto; }
 .sum__txt{ flex:1; min-width:0; }
-.sum__nm{ font-size:13px; font-weight:800; color:#fdf8ec; letter-spacing:-.01em; }
+.sum__nm{ display:block; font-size:13px; font-weight:800; color:#fdf8ec; letter-spacing:-.01em; }
 .sum__kw{
-  font-size:10.5px; color:rgba(217,181,121,.85); margin-top:2px;
-  font-family:"Courier New",monospace; letter-spacing:.02em;
+  display:block; font-family:"Courier New",monospace; font-size:10.5px;
+  color:rgba(217,181,121,.85); margin-top:2px; letter-spacing:.02em;
 }
 .sum__no{
   font-family:"Courier New",monospace; font-size:9.5px;
