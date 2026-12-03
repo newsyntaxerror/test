@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>3초 타로 스캔 🎄 | 크리스마스 운명 영수증</title>
+<meta name="description" content="크리스마스 연애·타로궁합. 부채꼴 타로 덱에서 카드 3장을 뽑으면 인스타에 올릴 수 있는 크리스마스 운명 영수증이 완성돼요.">
+<meta name="theme-color" content="#082a20">
+<meta property="og:title" content="3초 타로 스캔 🎄 크리스마스 운명 영수증">
+<meta property="og:description" content="카드 3장으로 보는 내 크리스마스 연애운. 감성 영수증으로 저장해서 인스타·스레드에 올려보세요.">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🧾</text></svg>">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="stars" id="stars" aria-hidden="true"></div>
+<div class="glow glow--a" aria-hidden="true"></div>
+<div class="glow glow--b" aria-hidden="true"></div>
+
+<main class="app">
+
+  <header class="topbar">
+    <div class="brand"><span class="brand__mk">✦</span> XMAS RECEIPT TAROT</div>
+    <div class="badge">2026 · 성탄 한정</div>
+  </header>
+
+  <!-- ══════════════ 1단계 : 모드 선택 ══════════════ -->
+  <section class="screen is-active" id="screenMode">
+    <div class="hero">
+      <div class="hero__tag">No. 1225 · DESTINY SCAN</div>
+      <h1 class="hero__title">3초면 끝나는<br><em>크리스마스 운명 영수증</em></h1>
+      <p class="hero__sub">부채꼴 타로 덱에서 카드 <b>3장</b>을 뽑으면<br>내 연애운이 영수증 한 장으로 찍혀 나와요.</p>
+      <div class="hero__ticket" aria-hidden="true">
+        <div class="hero__ticket-hole"></div>
+        <span class="hero__ticket-k">TOTAL</span>
+        <span class="hero__ticket-v">MERRY<br>DESTINY</span>
+        <span class="hero__ticket-s">2026.12.25</span>
+      </div>
+    </div>
+
+    <div class="card modecard">
+      <p class="modecard__label">지금 내 상황은?</p>
+      <div class="modes" role="radiogroup" aria-label="타로 모드 선택">
+        <button type="button" class="mode-btn" data-mode="solo" role="radio" aria-checked="false">
+          <span class="mode-btn__ico">🕯️</span>
+          <span class="mode-btn__tt">솔로</span>
+          <span class="mode-btn__ds">12월 25일<br>연락 올 확률</span>
+        </button>
+        <button type="button" class="mode-btn" data-mode="couple" role="radio" aria-checked="false">
+          <span class="mode-btn__ico">💌</span>
+          <span class="mode-btn__tt">커플</span>
+          <span class="mode-btn__ds">이번 크리스마스<br>애정도</span>
+        </button>
+      </div>
+
+      <div class="opt" id="optPanel" hidden>
+        <div class="field">
+          <label class="field__lb" for="nameInput" id="nameLabel">닉네임 <span class="opt__tag">선택</span></label>
+          <input id="nameInput" type="text" maxlength="12" autocomplete="nickname" enterkeyhint="next" placeholder="예) 복님이">
+        </div>
+        <div class="field" id="birthField">
+          <label class="field__lb" for="birthInput">생년월일 <span class="opt__tag">선택</span></label>
+          <input id="birthInput" type="date" min="1900-01-01" max="2026-12-31">
+        </div>
+        <p class="opt__hint">비워 두면 오늘의 기운으로만 봐요. 이름을 넣으면 결과가 고정돼요.</p>
+      </div>
+
+      <button type="button" class="btn btn--primary btn--block" id="startBtn" disabled>모드 먼저 골라 주세요</button>
+      <p class="tiny">서버 없이 브라우저에서만 돌아가요. 입력한 이름은 어디에도 저장되지 않아요.</p>
+    </div>
+  </section>
+
+  <!-- ══════════════ 2단계 : 카드 3장 뽑기 ══════════════ -->
+  <section class="screen" id="screenDraw">
+    <div class="draw__head">
+      <span class="draw__kicker" id="drawMode">SOLO SCAN</span>
+      <h2 class="draw__title">카드를 <b>3장</b> 뽑아 주세요</h2>
+      <p class="draw__sub">마음이 가는 카드를 손가락으로 톡.</p>
+    </div>
+
+    <div class="picks" id="slots" aria-live="polite">
+      <div class="pick is-empty"><span class="pick__ph">1</span></div>
+      <div class="pick is-empty"><span class="pick__ph">2</span></div>
+      <div class="pick is-empty"><span class="pick__ph">3</span></div>
+    </div>
+
+    <div class="counter">
+      <span class="counter__n" id="pickCount">0</span><span class="counter__t">/ 3</span>
+    </div>
+
+    <div class="deckwrap">
+      <div class="deck" id="deck"></div>
+      <div class="deck__shadow" aria-hidden="true"></div>
+    </div>
+
+    <div class="draw__foot">
+      <button type="button" class="btn btn--primary btn--block" id="toReceiptBtn" hidden>✦ 운명 영수증 받기</button>
+      <button type="button" class="link-btn" id="resetDrawBtn">카드 다시 섞기</button>
+    </div>
+  </section>
+
+  <!-- ══════════════ 3·4단계 : 결과 + 영수증 이미지 ══════════════ -->
+  <section class="screen" id="screenResult">
+    <div class="res__head">
+      <span class="res__kicker">SCAN COMPLETE</span>
+      <h2 class="res__title" id="resTitle">당신의 크리스마스 운명</h2>
+      <p class="res__sub" id="resSub">영수증을 길게 눌러 저장하거나, 아래 버튼으로 내려받으세요.</p>
+    </div>
+
+    <div class="receiptbox">
+      <div class="scanline" id="scanline" aria-hidden="true"></div>
+      <div class="receiptimg" id="receiptImgWrap">
+        <p class="receiptimg__wait" id="receiptWait">영수증 인쇄 중…</p>
+        <img id="receiptImg" alt="크리스마스 운명 영수증" hidden>
+      </div>
+    </div>
+
+    <div class="savebar">
+      <button type="button" class="btn btn--primary btn--block" id="downloadBtn">💾 영수증 이미지 저장</button>
+      <p class="savebar__hint">아이폰은 이미지를 <b>길게 눌러</b> '사진에 저장'을 눌러도 돼요.</p>
+    </div>
+
+    <!-- 카드 3장 요약 -->
+    <div class="card summary" id="summary"></div>
+
+    <!-- ▼ 쿠팡 파트너스 영역 : 상품명·링크는 app.js 상단 COUPANG_ITEMS 에서 교체 -->
+    <div class="card gifts" id="coupangWrap">
+      <div class="gifts__head">
+        <span class="gifts__ico">🎁</span>
+        <div>
+          <p class="gifts__tt">크리스마스 행운 아이템 추천</p>
+          <p class="gifts__ds" id="giftsDesc">이번 운세에 맞춰 골랐어요</p>
+        </div>
+      </div>
+      <ul class="gifts__list" id="giftList"></ul>
+      <p class="disclosure">이 포스팅은 쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.</p>
+    </div>
+
+    <!-- ▼▼▼ 애드센스 / 애드핏 반응형 광고 슬롯 ▼▼▼
+         아래 .ad-slot 안의 주석 자리에 애드센스 <ins> 코드를 그대로 붙여넣으면 됩니다.
+         예)
+         <ins class="adsbygoogle" style="display:block"
+              data-ad-client="ca-pub-XXXXXXXXXXXXXXXX"
+              data-ad-slot="1234567890"
+              data-ad-format="auto" data-full-width-responsive="true"></ins>
+         <script>(adsbygoogle = window.adsbygoogle || []).push({});</script>
+         ▶ 애드핏을 쓰는 경우: <ins class="kakao_ad_area" ...> 코드를 같은 자리에 넣으세요.
+    -->
+    <div class="ad-wrap">
+      <p class="ad-wrap__lb">AD</p>
+      <div class="ad-slot" id="adsenseSlot">
+        <!-- 애드센스 <ins> 붙여넣기 위치 (이 주석을 지우고 코드를 넣으세요) -->
+        <span class="ad-slot__ph">광고 영역</span>
+      </div>
+    </div>
+
+    <div class="res__foot">
+      <button type="button" class="btn btn--ghost btn--block" id="againBtn">다른 모드로 다시 보기</button>
+      <p class="tiny">이 영수증은 재미로 보는 타로예요. 진짜 운명은 직접 만나서 확인하세요 ✦</p>
+    </div>
+  </section>
+
+  <footer class="foot">MERRY CHRISTMAS · 2026 ✦ 3초 타로 스캔</footer>
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>
