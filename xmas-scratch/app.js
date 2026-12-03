@@ -261,7 +261,6 @@ function fnv1a(str) {
   return h >>> 0;
 }
 const norm = (s) => (s || '').toLowerCase().replace(/\s+/g, '');
-const honorific = (n) => { const t = (n || '').trim(); return t.endsWith('님') ? t : `${t}님`; };
 const personKey = (p) => `${norm(p.name)}|${p.birth || ''}|${(p.keywords || []).slice().sort().join(',')}`;
 
 function computeResult(a, b) {
@@ -477,7 +476,7 @@ $('#formA').addEventListener('submit', (e) => {
   state.a = a;
   const url = buildInviteURL(a);
   $('#linkOut').value = url;
-  $('#shareWho').textContent = honorific(a.name);
+  $('#shareWho').textContent = a.name;
   showScreen('screen-share');
 });
 
@@ -490,7 +489,7 @@ $('#shareBtn').addEventListener('click', async () => {
   const url = $('#linkOut').value;
   const shareData = {
     title: '크리스마스 커플 즉석복권 타로 🎄',
-    text: `${state.a ? state.a.name : '나'}의 크리스마스 궁합 복권이 도착했어요!`,
+    text: `${state.a ? state.a.name : '나'} · 크리스마스 궁합 복권이 도착했어요!`,
     url
   };
   if (navigator.share) {
@@ -1269,14 +1268,14 @@ function init() {
   if (invite) {
     state.invite = invite;
     state.isTest = new URLSearchParams(location.search).get('t') === '1';
-    $('#invName').textContent = honorific(invite.name);
+    $('#invName').textContent = invite.name;
     const bits = [];
     if (invite.birth) bits.push(invite.birth.replace(/-/g, '.'));
     if (invite.keywords.length) bits.push(invite.keywords.join(' · '));
     $('#invMeta').textContent = bits.length
-      ? `${honorific(invite.name)}의 정보 · ${bits.join(' / ')}`
+      ? `${invite.name} · ${bits.join(' / ')}`
       : '당신의 이름과 생일만 알려주면 바로 긁을 수 있어요.';
-    document.title = `${honorific(invite.name)}의 크리스마스 궁합 복권 🎄`;
+    document.title = `${invite.name} · 크리스마스 궁합 복권 🎄`;
     showScreen('screen-join');
     if (state.isTest) {
       setTimeout(() => { $('#bName').focus(); }, 300);

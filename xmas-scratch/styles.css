@@ -296,8 +296,12 @@ input{font-family:inherit}
   box-shadow:0 6px 14px rgba(92,15,28,.3), inset 0 0 0 2px rgba(247,230,180,.35);
 }
 .invite__tag{font-size:9px; letter-spacing:.3em; color:var(--gold-dk); font-weight:800}
-.invite__from{margin:0 0 4px; font-size:12px; letter-spacing:.02em; color:#8b7a5c}
-.invite__from b{font-size:13px; color:var(--wine); font-weight:800}
+.invite__from{margin:0 0 6px; font-size:12px; letter-spacing:.02em; color:#8b7a5c; display:flex; align-items:center; gap:7px}
+.invite__from b{font-size:14px; color:var(--wine); font-weight:800}
+.invite__from-label{
+  font-size:8px; letter-spacing:.26em; font-weight:800; color:#b39a6c;
+  border:1px solid rgba(169,118,42,.35); border-radius:4px; padding:2px 5px 2px 6px;
+}
 .invite__msg{
   margin:0 0 16px; font-size:22px; line-height:1.45; font-weight:800;
   letter-spacing:-.04em; color:var(--wine-deep);
