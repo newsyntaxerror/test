@@ -22,7 +22,7 @@
   const REFRESH_MS = Math.max(5, Number(CFG.REFRESH_SECONDS) || 10) * 1000;
   const STALE_MS = 10 * 60 * 1000;                          // 10분 넘게 갱신 없으면 '오프라인'
   const PALETTE = ['#0fb9a3', '#f59e0b', '#6366f1', '#ec4899', '#8b5cf6', '#0ea5e9', '#ef4444', '#14b8a6'];
-  const APP_VERSION = 'v26';
+  const APP_VERSION = 'v26a';
 
   /* ── 안드로이드 앱(APK) 버전 ──
      앱 안(WebView)에서만 window.AndroidBridge.appVersion() 이 있습니다.
@@ -47,7 +47,7 @@
     + ' · <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a>'
     + ' · <a href="https://www.openmaptiles.org" target="_blank" rel="noopener">OpenMapTiles</a>';
   const OSM_TILE = { url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', attribution: MAP_ATTR_OSM, subdomains: 'abc' };
-  const vectorStyleUrl = (name) => './styles/' + name + '.json?v=26';
+  const vectorStyleUrl = (name) => './styles/' + name + '.json?v=26a';
   const MAP_STYLES = {
     positron: {
       name: '미니멀', sub: 'Positron', dark: false, vector: 'positron',
@@ -79,7 +79,7 @@
      · subway-lines.geojson: OSM 노선(route=subway/light_rail/train)에서 뽑아 5자리 반올림·단순화한 선로
      · 벡터 지도(MapLibre GL) 안에 GeoJSON 소스·레이어로 얹어 호선 공식 색으로 그린다.
      · 스타일을 바꾸면 MapLibre 지도가 새로 만들어지므로, style 이 load 될 때마다 다시 얹는다. */
-  const SUBWAY_URL = './subway-lines.geojson?v=26';
+  const SUBWAY_URL = './subway-lines.geojson?v=26a';
   const SUBWAY_SRC = 'subway-lines';
   const SUBWAY_CASING = 'subway-lines-casing';
   const SUBWAY_LINE = 'subway-lines-line';
