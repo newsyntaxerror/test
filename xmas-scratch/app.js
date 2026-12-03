@@ -179,17 +179,18 @@ const CARDS = [
     sky: ['#0a2418', '#1d5236', '#061409'],
     art: `
       <circle cx="120" cy="160" r="84" fill="url(#PFX-glow)"/>
-      <g fill="none" stroke="#f7e6b4" stroke-opacity=".88" stroke-width="4" stroke-linecap="round">
-        <path d="M108 168 C 102 152, 96 146, 86 142"/>
-        <path d="M97 153 C 89 149, 84 141, 87 133"/>
-        <path d="M102 161 C 95 163, 88 161, 84 157"/>
-        <path d="M132 168 C 138 152, 144 146, 154 142"/>
-        <path d="M143 153 C 151 149, 156 141, 153 133"/>
-        <path d="M138 161 C 145 163, 152 161, 156 157"/>
+      <g fill="none" stroke="#f7e6b4" stroke-opacity=".9" stroke-width="3.6" stroke-linecap="round">
+        <path d="M110 168 C 106 148, 98 134, 86 128"/>
+        <path d="M101 154 C 92 149, 86 141, 88 131"/>
+        <path d="M96 142 C 92 133, 94 125, 100 119"/>
+        <path d="M130 168 C 134 148, 142 134, 154 128"/>
+        <path d="M139 154 C 148 149, 154 141, 152 131"/>
+        <path d="M144 142 C 148 133, 146 125, 140 119"/>
       </g>
       <ellipse cx="120" cy="188" rx="27" ry="30" fill="#c99b45"/>
       <ellipse cx="120" cy="207" rx="17" ry="14" fill="#e6c273"/>
       <circle cx="112" cy="196" r="3" fill="#2a1a08"/><circle cx="128" cy="196" r="3" fill="#2a1a08"/>
+      <ellipse cx="120" cy="206" rx="4.2" ry="3.4" fill="#4a2410"/>
       <ellipse cx="103" cy="176" rx="8" ry="12" fill="#b8862f" transform="rotate(-18 103 176)"/>
       <ellipse cx="137" cy="176" rx="8" ry="12" fill="#b8862f" transform="rotate(18 137 176)"/>
       <path d="M106 212 q14 8 28 0" stroke="#7a1f2d" stroke-width="4" fill="none" stroke-linecap="round"/>
