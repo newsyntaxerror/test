@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>커플 즉석복권 타로 🎄 | 크리스마스 궁합 스크래치</title>
+<meta name="description" content="크리스마스에 쓱쓱 긁는 커플 즉석복권 타로. 두 사람의 이름과 생일로 궁합 점수와 타로 카드 한 장을 뽑아드려요.">
+<meta name="theme-color" content="#0a2a1d">
+<meta property="og:title" content="커플 즉석복권 타로 🎄">
+<meta property="og:description" content="두 사람의 크리스마스 궁합, 은박을 쓱쓱 긁어서 확인해 보세요.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎄</text></svg>">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="bg-glow" aria-hidden="true"></div>
+<div class="snow" id="snow" aria-hidden="true"></div>
+
+<div class="app">
+
+  <header class="topbar">
+    <div class="brand"><span class="brand__star">✦</span> XMAS SCRATCH TAROT</div>
+    <div class="trial-badge">2026 크리스마스 한정</div>
+  </header>
+
+  <!-- ───────────── 1단계 : A 입력 ───────────── -->
+  <section class="screen is-active" id="screen-create">
+    <div class="hero">
+      <div class="hero__ribbon"><span>COUPLE LOTTERY</span><span class="hero__ribbon-no">No.1225</span></div>
+      <h1 class="hero__title">쓱쓱 긁는<br><em>커플 즉석복권 타로</em></h1>
+      <p class="hero__sub">두 사람의 이름과 생일로<br>크리스마스 궁합 점수와 타로 카드 한 장을 뽑아드려요.</p>
+      <div class="hero__art" aria-hidden="true">
+        <div class="mini-ticket">
+          <div class="mini-ticket__foil"><span>✦</span><span>🎄</span><span>✦</span></div>
+          <div class="mini-ticket__line"></div>
+          <div class="mini-ticket__foot">MERRY &amp; LUCKY</div>
+        </div>
+      </div>
+    </div>
+
+    <form class="card form" id="formA" novalidate>
+      <div class="field">
+        <label class="field__label" for="aName">내 이름</label>
+        <input id="aName" name="aName" type="text" inputmode="text" placeholder="예) 복님이" autocomplete="nickname" maxlength="12" enterkeyhint="next">
+        <p class="field__err" id="aNameErr"></p>
+      </div>
+
+      <div class="field">
+        <label class="field__label" for="aBirth">생년월일 <span class="opt">선택</span></label>
+        <input id="aBirth" name="aBirth" type="date" min="1900-01-01" max="2026-12-31">
+      </div>
+
+      <div class="kw" id="kwWrapA">
+        <button class="kw__toggle" type="button" id="kwToggleA" aria-expanded="false">생년월일 없이 키워드로 할게요</button>
+        <div class="kw__panel" id="kwPanelA" hidden>
+          <p class="kw__hint">나를 가장 잘 설명하는 키워드 2개까지</p>
+          <div class="chips" data-chips="A"></div>
+        </div>
+      </div>
+
+      <button class="btn btn--primary btn--block" type="submit">초대 링크 만들기 <span class="btn__arrow">→</span></button>
+      <p class="hint">서버 없이 링크 안에만 정보가 담겨요.<br>링크를 받은 상대에게만 보여요.</p>
+    </form>
+  </section>
+
+  <!-- ───────────── 2단계 : 공유 링크 ───────────── -->
+  <section class="screen" id="screen-share">
+    <div class="card share">
+      <div class="share__seal">💌</div>
+      <h2 class="share__title">초대 링크가 완성됐어요</h2>
+      <p class="share__desc">크리스마스에 함께하고 싶은 사람에게<br>이 링크를 보내세요.</p>
+
+      <div class="linkbox">
+        <input id="linkOut" type="text" readonly value="" aria-label="초대 링크">
+        <button id="copyBtn" type="button" class="linkbox__btn">복사</button>
+      </div>
+
+      <div class="share__actions">
+        <button class="btn btn--primary btn--block" id="testBtn" type="button">바로 테스트해보기</button>
+        <button class="btn btn--ghost btn--block" id="shareBtn" type="button">공유하기</button>
+      </div>
+
+      <div class="share__note">
+        <b id="shareWho">복님이</b>님의 정보가 담겼어요 · 상대가 링크를 열면 초대장이 도착해요.
+      </div>
+    </div>
+    <button class="linkish" id="againBtn" type="button">← 처음부터 다시 만들기</button>
+  </section>
+
+  <!-- ───────────── 3단계 : B 입력(초대장) ───────────── -->
+  <section class="screen" id="screen-join">
+    <div class="invite card">
+      <div class="invite__top">
+        <span class="invite__stamp">🎄</span>
+        <span class="invite__tag">INVITATION</span>
+      </div>
+      <p class="invite__from"><b id="invName">복님이</b>님이 보낸 초대장</p>
+      <p class="invite__msg">“크리스마스 궁합 복권,<br>같이 긁어줄래?”</p>
+      <div class="invite__cut" aria-hidden="true"><span></span></div>
+      <p class="invite__meta" id="invMeta">당신의 이름과 생일만 알려주면 바로 긁을 수 있어요.</p>
+    </div>
+
+    <form class="card form" id="formB" novalidate>
+      <h2 class="form__title">당신의 정보를 알려주세요</h2>
+
+      <div class="field">
+        <label class="field__label" for="bName">내 이름</label>
+        <input id="bName" name="bName" type="text" inputmode="text" placeholder="예) 달콩" autocomplete="nickname" maxlength="12" enterkeyhint="next">
+        <p class="field__err" id="bNameErr"></p>
+      </div>
+
+      <div class="field">
+        <label class="field__label" for="bBirth">생년월일 <span class="opt">선택</span></label>
+        <input id="bBirth" name="bBirth" type="date" min="1900-01-01" max="2026-12-31">
+      </div>
+
+      <div class="kw" id="kwWrapB">
+        <button class="kw__toggle" type="button" id="kwToggleB" aria-expanded="false">생년월일 없이 키워드로 할게요</button>
+        <div class="kw__panel" id="kwPanelB" hidden>
+          <p class="kw__hint">나를 가장 잘 설명하는 키워드 2개까지</p>
+          <div class="chips" data-chips="B"></div>
+        </div>
+      </div>
+
+      <button class="btn btn--primary btn--block" type="submit">복권 받으러 가기 🎟️</button>
+    </form>
+    <button class="linkish" id="joinTest" type="button">테스트 이름으로 바로 긁어보기</button>
+  </section>
+
+  <!-- ───────────── 4단계 : 티켓 & 스크래치 ───────────── -->
+  <section class="screen" id="screen-ticket">
+    <div class="ticket-head">
+      <div class="ticket-head__no">No. <span id="ticketNo">1225-0000</span></div>
+      <div class="ticket-head__title">CHRISTMAS COUPLE LOTTERY</div>
+    </div>
+
+    <div class="ticket" id="ticket">
+      <div class="ticket__pair">
+        <span id="pairA">A</span><span class="ticket__heart">❤</span><span id="pairB">B</span>
+      </div>
+      <div class="ticket__meta"><span id="pairDateA"></span><span id="pairDateB"></span></div>
+
+      <div class="scratch-wrap" id="scratchWrap">
+        <div class="reveal-layer" id="revealLayer">
+          <div class="reveal-card" id="revealCard"></div>
+          <div class="reveal-name" id="revealName">연인</div>
+          <div class="reveal-score"><span id="revealScore">93</span><small>점</small></div>
+        </div>
+        <canvas id="scratchCanvas" aria-label="은박을 긁는 복권 영역"></canvas>
+        <div class="foil-tag" id="foilTag" aria-hidden="true">SCRATCH</div>
+      </div>
+
+      <div class="scratch-meter">
+        <div class="meter"><i id="meterFill"></i></div>
+        <div class="meter__label">긁은 정도 <b id="meterPct">0%</b> · <span id="meterTip">48% 넘으면 자동 공개</span></div>
+      </div>
+
+      <div class="ticket__perf" aria-hidden="true"><span></span></div>
+
+      <div class="ticket__foot">
+        <span>SERIES 2026 · HOTEL NOËL</span>
+        <span class="barcode" aria-hidden="true"></span>
+      </div>
+    </div>
+
+    <button class="btn btn--tiny" id="allBtn" type="button">⚡ 한 번에 다 긁기</button>
+    <p class="hint hint--center" id="scratchHint">손가락으로 은박을 쓱쓱 문질러 보세요.</p>
+
+    <!-- 결과 -->
+    <div class="result" id="resultBlock" hidden>
+      <div class="card result__hero">
+        <div class="result__band" id="bandLabel">올해의 운명적 케미</div>
+        <div class="score-ring" id="scoreRing">
+          <div class="score-ring__inner">
+            <b id="scoreBig">93</b><span>점</span>
+          </div>
+        </div>
+        <div class="result__names" id="resultNames">복님이 ❤ 달콩</div>
+        <div class="result__stars" id="resultStars"></div>
+        <p class="result__oneliner" id="resultOneliner"></p>
+      </div>
+
+      <div class="card result__card">
+        <h3 class="sec-title"><span>오늘의 타로 카드</span></h3>
+        <div class="tarot-big" id="tarotBig"></div>
+        <div class="tarot-meta"><b id="tarotName">연인</b><span id="tarotRoman">VI</span></div>
+        <p class="tarot-text" id="tarotText"></p>
+        <p class="tarot-advice" id="tarotAdvice"></p>
+      </div>
+
+      <div class="card result__date">
+        <h3 class="sec-title"><span>크리스마스 데이트 추천</span></h3>
+        <p class="date-idea" id="dateIdea"></p>
+        <div class="lucky">
+          <span>행운의 숫자</span>
+          <b id="luckyNums">7 · 12 · 25</b>
+        </div>
+      </div>
+
+      <!-- 결과 코멘트 (쿠팡 파트너스 영역 바로 위) -->
+      <p class="comment"><span class="comment__tag">TODAY'S COMMENT</span><span id="resultComment"></span></p>
+
+      <!-- ▼ 쿠팡 파트너스 추천 영역 : 상품/링크는 app.js 상단 COUPANG_GIFTS 상수에서 교체 -->
+      <div class="card gifts" id="coupangSlot">
+        <div class="gifts__head">
+          <h3 class="gifts__title"><span>🎁</span> 이 궁합 커플에게 어울리는 크리스마스 선물</h3>
+          <span class="gifts__badge">AD</span>
+        </div>
+        <div class="gifts__rail" id="giftRail"></div>
+        <p class="disclosure">이 포스팅은 쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.</p>
+      </div>
+
+      <div class="card teaser">
+        <div class="teaser__head">
+          <span class="teaser__lock">🔒</span>
+          <div>
+            <h3 class="teaser__title">1,900원 풀 리포트</h3>
+            <p class="teaser__sub">이 카드에 담기지 않은 이야기</p>
+          </div>
+        </div>
+        <ul class="teaser__list">
+          <li>두 사람 속마음 3문항 심층 해석</li>
+          <li>크리스마스 데이트 플랜 3종 (예약 타이밍 포함)</li>
+          <li>2027년까지 이어지는 관계 흐름 캘린더</li>
+          <li>싸웠을 때 화해시키는 문장 5개</li>
+        </ul>
+        <button class="btn btn--primary btn--block" id="unlockBtn" type="button">풀 리포트 잠금 해제 <span class="btn__price">1,900원</span></button>
+      </div>
+
+      <!-- ═══════════════════════════════════════════════════════════════
+           광고 슬롯 (결과 화면 하단) · 구글 애드센스 / 카카오 애드핏
+           ▼ 애드센스: 아래 .adslot 안의 주석을 지우고 <ins> 코드를 붙여넣은 뒤
+             <script>(adsbygoogle = window.adsbygoogle || []).push({});</script>
+             를 바로 아래에 추가하세요. (또는 app.js 상단 ADSENSE.client/slot 값만 채우면 자동 삽입)
+           ▼ 애드핏: <ins class="kakao_ad_area" style="display:none;" data-ad-unit="DAN-xxxxxxx"></ins>
+             <script src="//t1.daumcdn.net/kas/static/ba.min.js" async></script>
+           지금은 레이아웃 확인용 플레이스홀더가 표시됩니다.
+           ═══════════════════════════════════════════════════════════════ -->
+      <div class="adslot" id="adslot" data-slot="result-bottom">
+        <div class="adslot__inner" id="adslotPlaceholder">
+          <div class="adslot__label">ADVERTISEMENT</div>
+          <div class="adslot__box">광고 영역 (반응형 배너)</div>
+        </div>
+      </div>
+
+      <div class="result__actions">
+        <button class="btn btn--primary btn--block" id="saveBtn" type="button">결과 카드 이미지로 저장</button>
+        <button class="btn btn--ghost btn--block" id="reshareBtn" type="button">친구에게 링크 보내기</button>
+        <button class="linkish" id="restartBtn" type="button">다른 사람과 다시 해보기</button>
+      </div>
+    </div>
+  </section>
+
+  <footer class="footer">
+    <span>MADE FOR A MERRY CHRISTMAS</span>
+    <span class="footer__dot">·</span>
+    <span>NOËL LOVE BUREAU</span>
+  </footer>
+</div>
+
+<!-- 결과 카드 미리보기 / 안내 모달 -->
+<div class="modal" id="modal" hidden>
+  <div class="modal__backdrop" data-close></div>
+  <div class="modal__sheet" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <button class="modal__x" id="modalClose" type="button" aria-label="닫기">✕</button>
+    <h3 class="modal__title" id="modalTitle"></h3>
+    <div class="modal__body" id="modalBody"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<canvas class="confetti" id="confetti" aria-hidden="true"></canvas>
+
+<script src="app.js"></script>
+</body>
+</html>
