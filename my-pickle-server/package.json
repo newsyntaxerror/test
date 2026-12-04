@@ -1,0 +1,29 @@
+{
+  "name": "my-pickle-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "개인 AI 비서 서버 — Claude Code / Codex CLI 구독 로그인으로 블로그 초안·숏츠 대본·자막/TTS·작업공간을 웹 채팅에서",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node test/smoke.js",
+    "naver:draft": "node scripts/naver-blog-draft.js",
+    "tts": "bash scripts/video-tts-sub.sh"
+  },
+  "engines": {
+    "node": ">=18.17"
+  },
+  "dependencies": {
+    "express": "^4.19.2"
+  },
+  "keywords": [
+    "claude-code",
+    "codex-cli",
+    "personal-assistant",
+    "sse",
+    "naver-blog",
+    "tts"
+  ],
+  "license": "MIT"
+}

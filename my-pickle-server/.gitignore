@@ -1,0 +1,15 @@
+node_modules/
+.env
+.DS_Store
+*.log
+
+# 런타임 데이터 (대화 이력·첨부·산출물) — 개인 정보가 들어가므로 커밋하지 않습니다.
+workspace/memory/conversations/*.json
+workspace/uploads/**
+workspace/out/**
+workspace/drafts/**
+!.gitkeep
+!**/.gitkeep
+
+# 네이버 로그인 프로필 (쿠키 포함)
+.naver-profile/

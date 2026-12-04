@@ -1,0 +1,9 @@
+node_modules
+.git
+.env
+workspace/uploads
+workspace/out
+workspace/drafts
+workspace/memory/conversations
+.naver-profile
+*.log

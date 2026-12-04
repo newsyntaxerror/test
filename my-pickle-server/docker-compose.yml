@@ -1,0 +1,27 @@
+# 나만의 AI 비서 서버 (집 PC · NAS 용)
+# 사용: docker compose up -d --build
+services:
+  my-pickle-server:
+    build:
+      context: .
+      args:
+        # 1로 두면 이미지 안에 claude / codex CLI 를 함께 설치합니다 (이미지가 커짐)
+        INSTALL_CLIS: "1"
+    image: my-pickle-server:latest
+    container_name: my-pickle-server
+    restart: unless-stopped
+    ports:
+      - "8787:8787"
+    environment:
+      PORT: "8787"
+      HOST: "0.0.0.0"
+      ACCESS_PIN: "${ACCESS_PIN:-}"
+      WORKSPACE_DIR: "/data"
+      UPLOAD_LIMIT_MB: "40"
+      CLAUDE_PERMISSION_MODE: "acceptEdits"
+      TZ: "Asia/Seoul"
+    volumes:
+      - ./workspace:/data
+      # 구독 로그인 세션 (호스트에서 먼저 로그인해 두세요). 토큰 갱신을 위해 쓰기 권한 필요.
+      - ${HOME}/.claude:/root/.claude
+      - ${HOME}/.codex:/root/.codex

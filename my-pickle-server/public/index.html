@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="auto">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#111318" media="(prefers-color-scheme: dark)" />
+<meta name="theme-color" content="#f7f7f9" media="(prefers-color-scheme: light)" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="내 비서" />
+<title>내 AI 비서</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%A5%92%3C/text%3E%3C/svg%3E" />
+<link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+<div id="app" class="app">
+
+  <aside class="sidebar" id="sidebar" aria-label="대화 목록">
+    <div class="sidebar-head">
+      <div class="brand"><span class="brand-mark">🥒</span><span class="brand-text">내 AI 비서</span></div>
+      <button class="icon-btn" id="closeSidebar" title="목록 닫기" aria-label="목록 닫기">✕</button>
+    </div>
+    <button class="new-chat" id="newChat">＋ 새 대화</button>
+    <nav class="conv-list" id="convList" aria-label="지난 대화"></nav>
+    <div class="sidebar-foot">
+      <button class="ghost-btn" id="openMemory">🧠 비서 메모</button>
+      <button class="ghost-btn" id="openTools">🧰 연결 상태</button>
+    </div>
+  </aside>
+
+  <div class="scrim" id="scrim" hidden></div>
+
+  <main class="main">
+    <header class="topbar">
+      <button class="icon-btn only-mobile" id="openSidebar" title="대화 목록" aria-label="대화 목록">☰</button>
+      <div class="engine-switch" role="group" aria-label="엔진 선택">
+        <button class="engine-btn" data-engine="claude">Claude</button>
+        <button class="engine-btn" data-engine="codex">Codex</button>
+      </div>
+      <div class="badges" id="badges" aria-live="polite"></div>
+      <div class="topbar-right">
+        <button class="icon-btn" id="themeToggle" title="테마 바꾸기" aria-label="테마 바꾸기">◐</button>
+        <button class="icon-btn" id="openFiles" title="작업공간" aria-label="작업공간">📁</button>
+      </div>
+    </header>
+
+    <section class="messages" id="messages" aria-live="polite">
+      <div class="welcome" id="welcome">
+        <h1>무엇을 도와드릴까요?</h1>
+        <p class="welcome-sub">집에 있는 내 PC가 일하고, 폰에서는 화면만 봅니다. <br />구독 중인 Claude / Codex 계정을 그대로 씁니다.</p>
+        <div class="quick-grid">
+          <button class="quick-card" data-quick="blog">
+            <span class="quick-emoji">📝</span>
+            <span class="quick-title">블로그 글 + 임시저장</span>
+            <span class="quick-desc">제목·본문·태그 초안을 만들고 네이버에 임시저장</span>
+          </button>
+          <button class="quick-card" data-quick="shorts">
+            <span class="quick-emoji">🎬</span>
+            <span class="quick-title">숏츠 대본 + 자막/TTS</span>
+            <span class="quick-desc">장면표·내레이션·SRT와 음성 합성까지</span>
+          </button>
+          <button class="quick-card" data-quick="files">
+            <span class="quick-emoji">📁</span>
+            <span class="quick-title">작업공간 보기</span>
+            <span class="quick-desc">초안·업로드·결과물을 바로 열기</span>
+          </button>
+        </div>
+        <p class="hint-line" id="welcomeHint"></p>
+      </div>
+    </section>
+
+    <div class="typing-bar" id="typingBar" hidden><span class="dots"><i></i><i></i><i></i></span><span id="typingText">생각하는 중…</span></div>
+
+    <form class="composer" id="composer" autocomplete="off">
+      <div class="chips" id="chips"></div>
+      <div class="composer-row">
+        <button type="button" class="icon-btn" id="attachBtn" title="파일·이미지 첨부" aria-label="파일 첨부">📎</button>
+        <textarea id="input" rows="1" placeholder="메시지를 입력하세요" title="Enter 전송 · Shift+Enter 줄바꿈" aria-label="메시지"></textarea>
+        <button type="submit" class="send-btn" id="sendBtn" title="보내기" aria-label="보내기">↑</button>
+      </div>
+      <input type="file" id="fileInput" hidden multiple />
+    </form>
+  </main>
+
+  <aside class="drawer" id="drawer" hidden aria-label="작업공간">
+    <div class="drawer-head">
+      <strong id="drawerTitle">작업공간</strong>
+      <div class="drawer-tabs" role="tablist">
+        <button class="tab-btn active" data-tab="files">파일</button>
+        <button class="tab-btn" data-tab="memory">메모</button>
+        <button class="tab-btn" data-tab="auto">자동화</button>
+      </div>
+      <button class="icon-btn" id="closeDrawer" aria-label="닫기">✕</button>
+    </div>
+    <div class="drawer-body" id="drawerBody"></div>
+  </aside>
+
+  <div class="modal" id="modal" hidden>
+    <div class="modal-card">
+      <div class="modal-head"><strong id="modalTitle">파일</strong><button class="icon-btn" id="closeModal" aria-label="닫기">✕</button></div>
+      <div class="modal-body" id="modalBody"></div>
+      <div class="modal-foot" id="modalFoot"></div>
+    </div>
+  </div>
+
+  <div class="pin-overlay" id="pinOverlay" hidden>
+    <form class="pin-card" id="pinForm">
+      <div class="pin-emoji">🔒</div>
+      <h2>PIN을 입력하세요</h2>
+      <p>이 서버는 접속 비밀번호로 보호되어 있습니다.</p>
+      <input id="pinInput" type="password" inputmode="numeric" autocomplete="current-password" placeholder="••••" aria-label="PIN" />
+      <button type="submit">들어가기</button>
+      <p class="pin-error" id="pinError"></p>
+    </form>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
+</div>
+<script src="/app.js"></script>
+</body>
+</html>
