@@ -20,9 +20,10 @@
 
   const BASE = { lat: 37.5665, lng: 126.9780 };            // 서울시청 — 위치를 못 받을 때 기본 좌표
   const REFRESH_MS = Math.max(5, Number(CFG.REFRESH_SECONDS) || 10) * 1000;
-  const STALE_MS = 10 * 60 * 1000;                          // 10분 넘게 갱신 없으면 '오프라인'
+  const STALE_MS = 10 * 60 * 1000;                          // 10분 넘게 갱신 없으면 '12분 전 위치'
+  const SLEEP_MS = 30 * 60 * 1000;                          // 30분 넘게 갱신 없으면 '😴 취침 중'
   const PALETTE = ['#0fb9a3', '#f59e0b', '#6366f1', '#ec4899', '#8b5cf6', '#0ea5e9', '#ef4444', '#14b8a6'];
-  const APP_VERSION = 'v26b';
+  const APP_VERSION = 'v26c';
 
   /* ── 안드로이드 앱(APK) 버전 ──
      앱 안(WebView)에서만 window.AndroidBridge.appVersion() 이 있습니다.
@@ -435,6 +436,30 @@
     if (!m) return true;
     if (!m.updated_at) return true;
     return Date.now() - new Date(m.updated_at).getTime() > STALE_MS;
+  }
+
+  /* v26c: 30분 넘게 갱신이 없으면 '취침 중' — 폰 작동 이력이 없다는 사실만 적습니다. */
+  function isAsleep(m) {
+    if (!m || !m.updated_at) return false;
+    return Date.now() - new Date(m.updated_at).getTime() > SLEEP_MS;
+  }
+
+  /* v26c: 갱신 표기는 단정하지 않고 사실만 — '오프라인' 대신 '12분 전 위치'.
+     10분(STALE_MS) 넘으면 '12분 전 위치', 30분(SLEEP_MS) 넘으면 '😴 취침 중 · 32분 전 위치'. */
+  function freshnessText(m, isMe) {
+    const ago = timeAgo(m && m.updated_at);
+    if (!m || !m.updated_at) return ago;
+    if (!isMe && isAsleep(m)) return '😴 취침 중 · ' + ago + ' 위치';
+    if (isStale(m)) return ago + ' 위치';
+    return ago;
+  }
+
+  /* v26c: 지도 핀 메타 칩용 짧은 신선도 표기 (나 제외) */
+  function freshnessChip(m, isMe) {
+    if (isMe || !m || !m.updated_at) return '';
+    if (isAsleep(m)) return '😴 취침 중';
+    if (isStale(m)) return '🕓 ' + timeAgo(m.updated_at);
+    return '';
   }
 
   /* ── 거리 · 시간 표기 ── */
@@ -2022,7 +2047,7 @@
 
     el.btnAuto.classList.toggle('is-on', state.auto);
     el.btnAuto.setAttribute('aria-pressed', String(state.auto));
-    el.updateSub.textContent = state.me.updated_at ? (isStale(state.me) ? '오래됨' : timeAgo(state.me.updated_at)) : '대기 중';
+    el.updateSub.textContent = state.me.updated_at ? (isStale(state.me) ? timeAgo(state.me.updated_at) + ' 위치' : timeAgo(state.me.updated_at)) : '대기 중';
 
     renderIdBanner();
     updateSheetHeight();
@@ -2113,6 +2138,7 @@
 
   function memberCardHTML(p, isMe) {
     const stale = isStale(p);
+    const asleep = !isMe && isAsleep(p);
     const auto = autoStatusOf(p);
     const status = p.status_text || (auto ? auto.label : (isMe ? '상태를 남겨보세요' : '상태 없음'));
     const batt = batteryText(p);
@@ -2132,8 +2158,8 @@
       + '<span class="mc-status">' + esc(status) + '</span>'
       + (act ? '<span class="mc-activity mc-activity--' + act.kind + '">' + esc(act.text) + '</span>' : '')
       + '<span class="mc-meta">'
-      + '<span class="' + (stale ? 'mc-stale' : '') + '">'
-      + (p.hidden ? '위치 숨김 중' : (isMe ? (p.lat ? '위치 공유 중' : '위치 대기') : (p.lat ? (stale ? '오프라인 · ' + timeAgo(p.updated_at) : timeAgo(p.updated_at)) : '위치 없음')))
+      + '<span class="' + (stale ? 'mc-stale' : '') + (asleep ? ' mc-sleep' : '') + '">'
+      + (p.hidden ? '위치 숨김 중' : (isMe ? (p.lat ? '위치 공유 중' : '위치 대기') : (p.lat ? freshnessText(p, false) : '위치 없음')))
       + '</span>'
       + (batt ? '<span>' + esc(batt) + '</span>' : '')
       + '</span></span></button>';
@@ -2432,6 +2458,7 @@
       avatarUrlOf(m) ? 'p' : '',
       auto ? auto.label : '',
       isStale(m) ? 's' : '',
+      freshnessChip(m, state.me && m.user_id === state.me.user_id),
       state.selected === m.user_id ? 'sel' : '',
       state.me && m.user_id === state.me.user_id ? 'me' : '',
       since ? stayChip(since) : '',
@@ -2455,10 +2482,13 @@
     const label = m.status_text || (auto ? auto.label : '');
     const since = staySinceOf(m);
     const batt = batteryText(m);
+    const fresh = freshnessChip(m, isMe);
+    const asleep = !isMe && isAsleep(m);
 
-    const meta = (since || batt)
+    const meta = (fresh || since || batt)
       ? '<span class="pin-meta">'
-        + (since ? '<span class="pin-chip pin-chip--stay">⏱ ' + esc(stayChip(since)) + '</span>' : '')
+        + (fresh ? '<span class="pin-chip ' + (asleep ? 'pin-chip--sleep' : 'pin-chip--fresh') + '">' + esc(fresh) + '</span>' : '')
+        + (since && !fresh ? '<span class="pin-chip pin-chip--stay">⏱ ' + esc(stayChip(since)) + '</span>' : '')
         + (batt ? '<span class="pin-chip">' + esc(batt) + '</span>' : '')
         + '</span>'
       : '';
@@ -3796,14 +3826,17 @@
   }
 
   function groupMemberChip(p) {
-    const off = isStale(p);
     const hidden = !!p.hidden;
+    const off = !hidden && isStale(p);
+    const asleep = !hidden && isAsleep(p);
     const since = p.stay_since || (p.lat != null ? staySinceOf(p) : null);
-    const auto = hidden ? null : autoStatusOf(p);
+    const auto = (hidden || off) ? null : autoStatusOf(p);
     const stay = hidden
       ? '<em class="is-hidden">위치 숨김 중</em>'
-      : (auto ? '<em>' + esc(auto.ico + ' ' + auto.text.split(' · ')[0]) + '</em>'
-        : (since ? '<em>⏱ ' + esc(stayChip(since)) + '</em>' : ''));
+      : (asleep ? '<em class="is-sleep">😴 취침 중</em>'
+        : (off ? '<em class="is-fresh">🕓 ' + esc(timeAgo(p.updated_at)) + '</em>'
+          : (auto ? '<em>' + esc(auto.ico + ' ' + auto.text.split(' · ')[0]) + '</em>'
+            : (since ? '<em>⏱ ' + esc(stayChip(since)) + '</em>' : ''))));
     return '<button type="button" class="gc-mem' + (off ? ' is-off' : '') + (hidden ? ' is-hidden' : '') + '" data-gmem="' + esc(p.user_id) + '">'
       + '<i class="' + (hasPhoto(p) ? 'has-photo' : '') + onlineCls(p) + '" style="' + avatarStyleOf(p) + '">' + esc(p.emoji || initialOf(p.nickname))
       + (isOnline(p) ? '<span class="on-dot"></span>' : '') + '</i>' + esc(p.nickname)
