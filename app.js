@@ -22,7 +22,7 @@
   const REFRESH_MS = Math.max(5, Number(CFG.REFRESH_SECONDS) || 10) * 1000;
   const STALE_MS = 10 * 60 * 1000;                          // 10분 넘게 갱신 없으면 '오프라인'
   const PALETTE = ['#0fb9a3', '#f59e0b', '#6366f1', '#ec4899', '#8b5cf6', '#0ea5e9', '#ef4444', '#14b8a6'];
-  const APP_VERSION = 'v26a';
+  const APP_VERSION = 'v26b';
 
   /* ── 안드로이드 앱(APK) 버전 ──
      앱 안(WebView)에서만 window.AndroidBridge.appVersion() 이 있습니다.
@@ -225,6 +225,9 @@
   const PUBLISH_MOVING_MS = 3000;       // 이동 중 위치 전송 간격
   const PUBLISH_IDLE_MS = 20000;        // 정지 중 하트비트 간격
   const PUBLISH_MIN_MOVE_M = 2.5;       // 이만큼 움직였을 때만 '새 위치'로 보낸다(GPS 잔떨림 방지)
+  /* v26b: 정지·실내에서는 watchPosition 콜백이 오지 않아 발행이 멈춘다.
+     마지막 좌표를 55초마다 다시 보내 updated_at 을 신선하게 유지한다(10분 STALE_MS 회피). */
+  const HEARTBEAT_MS = 55000;           // 새 좌표가 없을 때 다시 보내는 최소 간격
   const FEED_FAST_MS = 4000;            // 누군가 이동 중일 때 친구 위치 갱신 주기
   const FEED_IDLE_MS = 10000;           // 평소 갱신 주기
   const FEED_HIDDEN_MS = 20000;         // 화면이 꺼져 있을 때
@@ -4466,6 +4469,51 @@
     state.watchId = null;
   }
 
+  /* ── v26b: 정지 중 하트비트 ──────────────────────────────────────────────
+     앱이 화면에 떠 있고 자동 갱신이 켜져 있는데도 GPS 콜백이 오지 않으면(실내·정지)
+     friend_publish 가 호출되지 않아 서버의 updated_at 이 멈추고, 10분(STALE_MS)이 지나면
+     친구 화면에 '오프라인'으로 보입니다. 이때 마지막으로 받은 좌표를 그대로 한 번 더
+     보내 신선도만 이어 줍니다.
+     · 위치 숨김 중(hidden)·좌표 없음·백그라운드 탭에서는 보내지 않습니다.
+     · 동선·타임라인에는 점을 남기지 않습니다(friend_log_point 를 부르지 않음).
+     · 실패해도 조용히 넘어갑니다(토스트는 publishMe 의 기존 1회 가드만).
+     수동 확인: __urikkiriHeartbeat() */
+  function heartbeatPublish(reason) {
+    if (!READY || !state.me || !state.joined || !state.auto) return false;
+    if (state.me.lat == null || state.me.hidden === true) return false;
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return false;
+    if (Date.now() - state.lastPublish <= HEARTBEAT_MS) return false;
+    if (state.hbBusy) return false;
+    state.hbBusy = true;
+    state.hbCount = (state.hbCount || 0) + 1;
+    state.hbLastAt = Date.now();
+    state.hbLastReason = reason || '';
+    state.hbLastCoord = { lat: state.me.lat, lng: state.me.lng };
+    try {
+      Promise.resolve(publishMe(false))
+        .catch(() => {})
+        .then(() => { state.hbBusy = false; });
+    } catch (e) {
+      state.hbBusy = false;
+    }
+    return true;
+  }
+
+  window.__urikkiriHeartbeat = () => ({
+    version: APP_VERSION,
+    count: state.hbCount || 0,
+    lastAt: state.hbLastAt || 0,
+    lastAgo: state.hbLastAt ? Date.now() - state.hbLastAt : null,
+    lastReason: state.hbLastReason || '',
+    lastPublishAgo: Date.now() - (state.lastPublish || 0),
+    gapMs: HEARTBEAT_MS,
+    busy: !!state.hbBusy,
+    visible: typeof document === 'undefined' ? null : document.visibilityState,
+    auto: !!state.auto,
+    hidden: !!(state.me && state.me.hidden),
+    lat: state.me ? state.me.lat : null,
+  });
+
   /* ───────────────────────── 17. 발행 ───────────────────────── */
   async function publishMe(showFeedback) {
     if (!state.me || !state.joined || !READY) return;
@@ -5091,9 +5139,9 @@
       if (state.watchId == null) {
         askLocation({ silent: true });
         startWatch();
-      } else if (Date.now() - state.lastPublish > Math.max(REFRESH_MS, PUBLISH_IDLE_MS) * 1.5) {
-        publishMe(false);
       }
+      /* v26b: 새 GPS 콜백이 없어도(정지·실내) 마지막 좌표로 신선도를 유지한다 */
+      heartbeatPublish('tick');
     }
     /* 친구 위치는 scheduleFeed() 가 더 자주 받아옵니다 — 중복 호출만 막습니다 */
     if (Date.now() - state.lastFeedAt > 6000) refreshFeed();
@@ -5639,6 +5687,8 @@
       refreshFeed();
       pollPokes();
       if (state.auto) askLocation({ silent: true });
+      /* v26b: 백그라운드에 있다 돌아왔을 때는 위치 조회가 실패해도 신선도를 먼저 되살린다 */
+      if (state.auto) heartbeatPublish('visible');
     });
 
     window.addEventListener('online', () => { if (state.joined) { refreshFeed(); rt.connect(); } });
