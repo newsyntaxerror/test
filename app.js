@@ -1408,11 +1408,12 @@
     }
 
     sheet.addEventListener('pointerdown', (e) => {
-      if (drag || state.sheetHidden) return;
+      if (state.sheetHidden) return;
       if (el.app && el.app.classList.contains('is-route')) return;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       const t = e.target instanceof Element ? e.target : null;
       if (!t) return;
+      if (drag) { reset(); drag = null; }   // 두 번째 손가락 등 — 진행 중이던 끌기를 놓는다
       if (t.closest('input, textarea, select, .chat-form')) return;
       const head = t.closest('.sheet-grip, .sheet-head');
       drag = {
@@ -5594,7 +5595,11 @@
       if (e.key === 'Escape' && el.mapStyleMenu && !el.mapStyleMenu.hidden) setMapStyleMenu(false);
     });
     el.btnSheetHide.addEventListener('click', () => setSheetHidden(true));
-    el.sheetOpen.addEventListener('click', () => setSheetHidden(false));
+    el.sheetOpen.addEventListener('click', () => {
+      /* '메뉴 열기'는 언제나 펼친 메뉴를 보여 준다(접힌 채 숨겼어도). */
+      el.sheet.classList.remove('is-collapsed');
+      setSheetHidden(false);
+    });
 
     el.btnCollapse.addEventListener('click', () => {
       if (state.sheetHidden) { setSheetHidden(false); return; }
