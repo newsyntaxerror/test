@@ -1204,16 +1204,15 @@ svg { display: block; }
 /* 내 카드는 상태·배터리를 고치는 화면이라 더 넓게 */
 .modal-card.is-me { max-height: min(74vh, 660px); }
 @keyframes sheet-up { from { transform: translateY(24px); opacity: .4; } }
-/* v26e: 상세정보·바텀시트 모달을 아래로 끌어 닫기 */
+/* v26e: 상세정보·바텀시트 모달을 아래로 끌어 닫기
+   (animation 속성은 건드리지 않는다 — none↔sheet-up 로 바뀌면 등장 애니메이션이 다시 튼다) */
 .modal-card.is-dragging {
-  animation: none;
   transition: none;
   transform: translate3d(0, var(--md-dy, 0px), 0);
   user-select: none;
   -webkit-user-select: none;
 }
 .modal-card.is-settling {
-  animation: none;
   transition: transform .2s cubic-bezier(.22, 1, .36, 1);
   transform: translate3d(0, var(--md-dy, 0px), 0);
 }
