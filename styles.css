@@ -1204,6 +1204,31 @@ svg { display: block; }
 /* 내 카드는 상태·배터리를 고치는 화면이라 더 넓게 */
 .modal-card.is-me { max-height: min(74vh, 660px); }
 @keyframes sheet-up { from { transform: translateY(24px); opacity: .4; } }
+/* v26e: 상세정보·바텀시트 모달을 아래로 끌어 닫기 */
+.modal-card.is-dragging {
+  animation: none;
+  transition: none;
+  transform: translate3d(0, var(--md-dy, 0px), 0);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.modal-card.is-settling {
+  animation: none;
+  transition: transform .2s cubic-bezier(.22, 1, .36, 1);
+  transform: translate3d(0, var(--md-dy, 0px), 0);
+}
+.modal.is-dragging .modal-backdrop { opacity: calc(1 - var(--md-p, 0)); }
+.modal-grip {
+  position: relative;
+  touch-action: none;   /* 손잡이에서는 브라우저 스크롤 대신 모달 제스처 */
+}
+.modal-grip::after {
+  content: '';
+  position: absolute;
+  left: 50%; top: -10px;
+  width: 132px; height: 34px;
+  transform: translateX(-50%);   /* 작은 손잡이의 잡기 쉬운 넓은 손가락 영역 */
+}
 .modal-grip {
   width: 38px; height: 4px;
   border-radius: 99px;
