@@ -1540,6 +1540,7 @@
       if (drag) { drag = null; reset(); }        // 두 번째 손가락 등 — 진행 중이던 끌기는 놓는다
       clearTimeout(settleTimer);
       card.classList.remove(SETTLE);
+      modal.classList.remove(SETTLE);
       drag = {
         x0: x, y0: y, y: y, t: performance.now(), v: 0,
         samples: [{ t: performance.now(), y: y }],
@@ -1605,20 +1606,25 @@
       card.classList.remove(DRAG);
       card.classList.add(SETTLE);
       modal.classList.remove(DRAG);
-      modal.style.removeProperty('--md-p');
+      modal.classList.add(SETTLE);      // 배경 흐림도 같이 따라간다
 
       if (close) {
         card.style.setProperty('--md-dy', (h + 60) + 'px');
         settleTimer = setTimeout(() => {
           try { onClose(); } catch (err) { /* 이미 닫혀도 무해 */ }
           card.classList.remove(SETTLE);
+          modal.classList.remove(SETTLE);
           card.style.removeProperty('--md-dy');
+          modal.style.removeProperty('--md-p');
         }, 200);
       } else {
         card.style.setProperty('--md-dy', '0px');
+        modal.style.setProperty('--md-p', '0');   // 제자리로 돌아가며 배경도 원래대로
         settleTimer = setTimeout(() => {
           card.classList.remove(SETTLE);
+          modal.classList.remove(SETTLE);
           card.style.removeProperty('--md-dy');
+          modal.style.removeProperty('--md-p');
         }, 220);
       }
     }
