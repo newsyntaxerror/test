@@ -1,11 +1,14 @@
 // 옹알이 리믹스 — 앱 로직
-import { loadAssets, drawScene, drawWave, setCustomLogo, canvasToBlob, W, H } from './draw.js?v=1.8.0';
-import { encodeMp4, sourceTimeAt, shotRate, shotMoves, webCodecsSupported, webCodecsVideoSupported, webCodecsAudioSupported, hybridAudioSupported } from './encode.js?v=1.8.0';
-import { decodeMedia, decodeMediaFile, detectVoice, estimateBpm, waveformPeaks, detectGridOffset } from './analyze.js?v=1.8.0';
-import { buildBeat, makeIR, encodeWav, GENRES } from './dsp.js?v=1.8.0';
-import { buildArrangement, defaultSections, fitToSeconds, totalBeats, newSection, labelFor, SECTION_KINDS } from './arrange.js?v=1.8.0';
-import { BUILTINS, loadUserFormats, saveUserFormats, cloneFormat } from './formats.js?v=1.8.0';
-import { tryYoutube } from './yt.js?v=1.8.0';
+import { loadAssets, drawScene, drawWave, setCustomLogo, canvasToBlob, W, H } from './draw.js?v=1.9.0';
+import { encodeMp4, sourceTimeAt, shotRate, shotMoves, webCodecsSupported, webCodecsVideoSupported, webCodecsAudioSupported, hybridAudioSupported } from './encode.js?v=1.9.0';
+import { decodeMedia, decodeMediaFile, detectVoice, estimateBpm, waveformPeaks, detectGridOffset } from './analyze.js?v=1.9.0';
+import { buildBeat, makeIR, encodeWav, GENRES } from './dsp.js?v=1.9.0';
+import { buildArrangement, defaultSections, fitToSeconds, totalBeats, newSection, labelFor, SECTION_KINDS } from './arrange.js?v=1.9.0';
+import { BUILTINS, loadUserFormats, saveUserFormats, cloneFormat } from './formats.js?v=1.9.0';
+import { tryYoutube } from './yt.js?v=1.9.0';
+import { installDiag, diagLog, diagFatal, diagText, diagEntries, clearDiag } from './diag.js?v=1.9.0';
+
+const BUILD = '1.9.0';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => Array.from(document.querySelectorAll(s));
@@ -71,6 +74,9 @@ let lastDrawT = 0;        // 미리보기 캔버스에 마지막으로 그린 �
 let staticT = 0.6;
 let drawTimer = 0;
 let segAudio = null;      // 구간 미리듣기(한 번에 하나만)
+let previewAbort = false; // 준비 중 다시 눌렀을 때 취소(v1.9)
+let busyOwner = null;     // 'play' | 'tl' — 준비 중인 작업의 주인
+let rendering = false;    // 내보내기 중복 실행 방지(v1.9)
 const tl = { t: 0, playing: false, state: null, raf: 0, sel: null, drag: null };
 
 // ──────────────────────────────────────────────────────
@@ -98,6 +104,9 @@ class CutEngine {
     this.anchorT = 0;
     this.anchorSrc = 0;
     this.speed = 1;          // v1.7 최종 배속 — 타임라인 초가 실시간보다 speed배 빨리 흘러가므로 영상도 같이 빠르게
+    // v1.9 — 정지·재시작 때 남아 있던 비동기 seek가 뒤늦게 play()를 걸어
+    //        멈춘 뒤에도 영상이 혼자 재생되는 문제를 막는 세대 토큰
+    this.token = 0;
   }
 
   ensureEls() {
@@ -192,6 +201,7 @@ class CutEngine {
   }
 
   async sync(t) {
+    const token = this.token;
     const idx = this.indexAt(t);
     if (idx < 0) return;
     if (idx === this.activeIdx) return;
@@ -213,6 +223,11 @@ class CutEngine {
     }
     const elv = this.activeEl;
     await this.seekTo(elv, exp, tol);
+    // v1.9 — 기다리는 사이 정지·재시작(또는 다른 샷 전환)이 있었으면 재생을 걸지 않는다.
+    if (token !== this.token) {
+      try { elv.pause(); } catch (e) {}
+      return;
+    }
     this.applyRate(elv, shot);
     try { const p = elv.play(); if (p && p.catch) p.catch(() => {}); } catch (e) {}
     this.applyRate(elv, shot);                 // 사파리는 play 전 설정을 무시할 때가 있다
@@ -315,11 +330,13 @@ class CutEngine {
   }
 
   pauseAll() {
+    this.token += 1;             // 진행 중이던 비동기 sync가 뒤늦게 재생을 걸지 못하게 한다
     this.els.forEach((v) => { try { v.pause(); } catch (e) {} });
   }
 
   async showStatic(t) {
     if (!this.shots.length || !this.els.length || !this.url) { drawPreview(t); return; }
+    const token = this.token;
     const idx = this.indexAt(t);
     const shot = this.shots[idx];
     if (!this.activeEl) this.activeEl = this.els[0];
@@ -327,6 +344,7 @@ class CutEngine {
     if (this.activeIdx !== idx) {
       this.activeIdx = idx;
       await this.seekTo(this.activeEl, this.shotSourceTime(shot, t), shot.sync ? 0.02 : shot.smooth ? 0.18 : 0.03);
+      if (token !== this.token) return;
       this.applyRate(this.activeEl, shot);
     }
     this.prime(idx + 1);
@@ -659,72 +677,132 @@ function scheduleMix(ctx, out, arr, t0, beatBuf, opts = {}) {
 // 미리보기 재생
 let previewBusy = false;
 
+function setPlayUI(on) {
+  if (!el.btnPlay) return;
+  el.btnPlay.textContent = on ? '■ 정지' : '▶ 미리보기';
+  el.btnStop.hidden = !on;
+  el.playDot.classList.toggle('on', !!on);
+}
+
 async function play() {
+  if (rendering) { toast('저장(렌더링) 중에는 미리보기를 재생할 수 없어요'); return; }
   if (playing) { stopPlayback(); return; }
   if (!S.voice && !S.videoUrl && !(S.songOn !== false && S.backing)) {
     toast('먼저 다인 영상을 올려 주세요');
     return;
   }
-  if (previewBusy) return;
+  // 준비 중에 다시 누르면 취소 — 예전에는 두 번째 탭이 그냥 무시되어 '무반응'으로 보였다(v1.9)
+  if (previewBusy) { if (busyOwner === 'play') previewAbort = true; return; }
   previewBusy = true;
+  busyOwner = 'play';
+  previewAbort = false;
   stopAllPreviewAudio();
+  el.btnPlay.textContent = '… 준비';
   try {
     const ctx = audioCtx();
     try { await ctx.resume(); } catch (e) {}
+    if (previewAbort) return;
     const arr = rebuild();
-    if (!arr.total) return;
+    if (!arr.total) {
+      toast('먼저 구간·길이를 정해 주세요');
+      return;
+    }
     const beatBuf = S.beatOn !== false ? await getBeatBuffer(ctx, arr) : null;
+    if (previewAbort) return;
     stopAllPreviewAudio();
     const speed = clampNum(S.outputSpeed, 0.25, 4, 1);
     const t0 = ctx.currentTime + 0.35;
     const mix = scheduleMix(ctx, ctx.destination, arr, t0, beatBuf, { speed });
     playState = { t0, mix, arr, start: performance.now(), started: false, speed };
     playing = true;
-    el.btnPlay.textContent = '■ 정지';
-    el.btnStop.hidden = false;
-    el.playDot.classList.add('on');
+    setPlayUI(true);
     // 프리롤(t<0) 동안에는 영상을 틀지 않는다 — 음악이 시작되는 t=0에 맞춰 출발해야
     // 미리보기 영상이 소리보다 먼저 흘러가지 않는다(v1.6).
     engine.speed = speed;
     await engine.startAt(0, false);
+    if (previewAbort || !playing) {      // 준비 중 취소됨 → 소리·영상 모두 정리
+      stopPlayback(true);
+      scheduleDraw();
+      return;
+    }
+    diagLog('info', `미리보기 시작 · ${arr.total.toFixed(1)}초 · ${speed.toFixed(2)}x · 비트 ${S.beatOn !== false ? '켬' : '끔'} · 샷 ${arr.shots.length}`);
     loop();
+  } catch (e) {
+    // 준비 단계에서 예전에는 소리 없이 조용히 죽었다(무반응) → 이제는 알리고 로그에 남긴다(v1.9)
+    diagFatal('미리보기 시작 실패', e);
+    try { stopPlayback(true); } catch (_) {}
+    el.progressBar.style.width = '0%';
+    el.playerTime.textContent = '0.0';
+    scheduleDraw();
+    toast('미리보기를 시작하지 못했어요. 위쪽 진단 버튼에서 원인을 볼 수 있어요.', 3800);
   } finally {
     previewBusy = false;
+    busyOwner = null;
+    previewAbort = false;
+    if (!playing && el.btnPlay.textContent === '… 준비') setPlayUI(false);
   }
 }
 
 function loop() {
   if (!playing || !playState) return;
-  const ctx = audioCtx();
-  const t = (ctx.currentTime - playState.t0) * (playState.speed || 1);   // 타임라인 초(배속 반영)
-  const arr = playState.arr;
-  if (t >= arr.total + 0.02) { stopPlayback(); return; }
-  const show = Math.max(0, t);
-  if (t >= 0 && playState && !playState.started) {   // 음악과 동시에 영상 출발
-    playState.started = true;
-    engine.playNow();
-  }  if (t >= -0.001) {
-    engine.sync(show);
-    engine.follow(show);
+  try {
+    const ctx = audioCtx();
+    // v1.9 — 오디오 시계가 멈추면(통화·화면 잠금·iOS 인터럽션) 미리보기가 '멈춘 것처럼' 남는다.
+    //        시계가 1.5초 넘게 그대로면 한 번 되살려 보고, 그래도 안 되면 깨끗이 멈춘다.
+    if (playState.lastCnow != null && Math.abs(ctx.currentTime - playState.lastCnow) < 1e-4) {
+      playState.stall = (playState.stall || 0) + 1;
+    } else {
+      playState.stall = 0;
+      playState.resumeTried = false;
+    }
+    playState.lastCnow = ctx.currentTime;
+    if (playState.stall > 40 && !playState.resumeTried) {
+      playState.resumeTried = true;
+      diagLog('warn', '오디오 시계가 멈춰 다시 시작을 시도합니다', ctx.state);
+      try { ctx.resume(); } catch (e) {}
+    }
+    if (playState.stall > 120) {
+      diagLog('warn', '오디오 시계가 계속 멈춰 미리보기를 종료합니다', { state: ctx.state, t: playState.lastCnow });
+      stopPlayback();
+      toast('소리 장치가 멈춰 미리보기를 멈췄어요. 다시 재생해 주세요.', 3400);
+      return;
+    }
+    const t = (ctx.currentTime - playState.t0) * (playState.speed || 1);   // 타임라인 초(배속 반영)
+    const arr = playState.arr;
+    if (t >= arr.total + 0.02) { stopPlayback(); return; }
+    const show = Math.max(0, t);
+    if (t >= 0 && !playState.started) {   // 음악과 동시에 영상 출발
+      playState.started = true;
+      engine.playNow();
+    }
+    if (t >= -0.001) {
+      engine.sync(show);
+      engine.follow(show);
+    }
+    const sc = sceneAt(show, engine.activeEl);
+    lastDrawT = show;
+    drawScene(el.previewCtx, sc);
+    el.playerTime.textContent = show.toFixed(1);
+    el.progressBar.style.width = `${clamp((show / arr.total) * 100, 0, 100)}%`;
+    setPlayhead(show);
+  } catch (e) {
+    // 한 프레임의 오류로 재생 루프가 통째로 멈춰 버리지 않게 한다(v1.9)
+    diagFatal('미리보기 루프 오류', e);
+    try { stopPlayback(); } catch (_) {}
+    toast('재생을 멈췄어요. 위쪽 진단 버튼에서 원인을 볼 수 있어요.', 3800);
+    return;
   }
-  const sc = sceneAt(show, engine.activeEl);
-  lastDrawT = show;
-  drawScene(el.previewCtx, sc);
-  el.playerTime.textContent = show.toFixed(1);
-  el.progressBar.style.width = `${clamp((show / arr.total) * 100, 0, 100)}%`;
-  setPlayhead(show);
   rafId = requestAnimationFrame(loop);
 }
 
 function stopPlayback(silent) {
   playing = false;
+  previewAbort = false;
   cancelAnimationFrame(rafId);
   if (playState) { try { playState.mix.stop(); } catch (e) {} }
   playState = null;
   engine.pauseAll();
-  el.btnPlay.textContent = '▶ 미리보기';
-  el.btnStop.hidden = true;
-  el.playDot.classList.remove('on');
+  setPlayUI(false);
   if (!silent) {
     el.progressBar.style.width = '0%';
     el.playerTime.textContent = '0.0';
@@ -1369,10 +1447,13 @@ function updateTlPanel() {
 
 // ── 타임라인 미리듣기(오디오) + 재생선
 async function tlPlayToggle() {
+  if (rendering) { toast('저장(렌더링) 중에는 들을 수 없어요'); return; }
   if (tl.playing) { tlStop(); return; }
   if (previewBusy) return;
   previewBusy = true;
+  busyOwner = 'tl';
   stopAllPreviewAudio();
+  if (el.tlPlay) el.tlPlay.textContent = '… 준비';
   try {
     const ctx = audioCtx();
     try { await ctx.resume(); } catch (e) {}
@@ -1387,23 +1468,36 @@ async function tlPlayToggle() {
     tl.state = { t0, from, arr, mix, speed };
     tl.playing = true;
     el.tlPlay.textContent = '■ 멈춤';
+    diagLog('info', `타임라인 듣기 시작 · ${from.toFixed(2)}초부터`);
     loopTl();
+  } catch (e) {
+    diagFatal('타임라인 듣기 시작 실패', e);
+    try { tlStop(true); } catch (_) {}
+    toast('타임라인 듣기를 시작하지 못했어요. 위쪽 진단 버튼을 확인해 주세요.', 3600);
   } finally {
     previewBusy = false;
+    busyOwner = null;
+    if (!tl.playing && el.tlPlay && el.tlPlay.textContent === '… 준비') el.tlPlay.textContent = '▶ 타임라인 듣기';
   }
 }
 
 function loopTl() {
   if (!tl.playing || !tl.state) return;
-  const ctx = audioCtx();
-  const t = tl.state.from + (ctx.currentTime - tl.state.t0) * (tl.state.speed || 1);
-  if (t >= tl.state.arr.total - 0.01) { tlStop(true); return; }
-  if (t >= 0) {
-    tl.t = Math.max(0, t);
-    setPlayhead(tl.t);
-    el.playerTime.textContent = tl.t.toFixed(1);
-    el.progressBar.style.width = `${clamp((tl.t / tl.state.arr.total) * 100, 0, 100)}%`;
-    drawScene(el.previewCtx, sceneAt(tl.t, engine.activeEl));
+  try {
+    const ctx = audioCtx();
+    const t = tl.state.from + (ctx.currentTime - tl.state.t0) * (tl.state.speed || 1);
+    if (t >= tl.state.arr.total - 0.01) { tlStop(true); return; }
+    if (t >= 0) {
+      tl.t = Math.max(0, t);
+      setPlayhead(tl.t);
+      el.playerTime.textContent = tl.t.toFixed(1);
+      el.progressBar.style.width = `${clamp((tl.t / tl.state.arr.total) * 100, 0, 100)}%`;
+      drawScene(el.previewCtx, sceneAt(tl.t, engine.activeEl));
+    }
+  } catch (e) {
+    diagFatal('타임라인 듣기 루프 오류', e);
+    try { tlStop(); } catch (_) {}
+    return;
   }
   tl.raf = requestAnimationFrame(loopTl);
 }
@@ -2046,7 +2140,13 @@ function renderRes() {
 }
 
 // ① 고정 30fps(WebCodecs) 렌더 → ② 안 되면 실시간 MediaRecorder 녹화
+const outUrls = [];      // 저장 목록에 만든 blob URL — 새로 렌더할 때 정리(v1.9)
+function revokeOutUrls() {
+  while (outUrls.length) { try { URL.revokeObjectURL(outUrls.pop()); } catch (e) {} }
+}
+
 async function renderAll() {
+  if (rendering) return;               // 버튼 연타·중복 호출 방지(v1.9)
   if (playing) stopPlayback();
   tlStop(true);
   stopSegAudio();
@@ -2054,10 +2154,21 @@ async function renderAll() {
   const arr = rebuild();
   if (!arr.total) return;
   if (!S.voice && !S.videoUrl && !(S.songOn !== false && S.backing)) { toast('먼저 영상을 올려 주세요'); return; }
+  rendering = true;
+  try {
+    await renderAllInner(arr);
+  } finally {
+    rendering = false;
+    el.btnRender.disabled = false;
+  }
+}
+
+async function renderAllInner(arr) {
   const sp = clampNum(S.outputSpeed, 0.5, 2, 1);
   const outDur = Math.max(0.05, arr.total / sp);
   el.btnRender.disabled = true;
   el.renderBox.hidden = false;
+  revokeOutUrls();
   el.outList.innerHTML = '';
   if (el.saveHint) el.saveHint.hidden = true;
   el.renderMsg.className = 'status';
@@ -2070,6 +2181,7 @@ async function renderAll() {
   const rc = el.renderCanvas;
   const RES = renderRes();
   rc.width = RES.w; rc.height = RES.h;
+  diagLog('info', `내보내기 시작 · ${RES.label} · ${outDur.toFixed(1)}초 · ${sp.toFixed(2)}x · WebCodecs ${webCodecsVideoSupported() ? 'O' : 'X'} · 오디오코덱 ${webCodecsAudioSupported() ? 'O' : 'X'}`);
   const rctx = rc.getContext('2d', { alpha: false });
   const stamp = new Date();
   const name = `daini-remix_${stamp.getFullYear()}${String(stamp.getMonth() + 1).padStart(2, '0')}${String(stamp.getDate()).padStart(2, '0')}-${String(stamp.getHours()).padStart(2, '0')}${String(stamp.getMinutes()).padStart(2, '0')}_${outDur.toFixed(1)}s`;
@@ -2080,7 +2192,9 @@ async function renderAll() {
   const addThumb = () => {
     try {
       const thumbBlob = dataURItoBlob(rc.toDataURL('image/jpeg', 0.9));
-      addOut('썸네일 (JPG)', `${rc.width}×${rc.height}`, URL.createObjectURL(thumbBlob), `${name}_thumb.jpg`, thumbBlob, 'image/jpeg');
+      const turl = URL.createObjectURL(thumbBlob);
+      outUrls.push(turl);
+      addOut('썸네일 (JPG)', `${rc.width}×${rc.height}`, turl, `${name}_thumb.jpg`, thumbBlob, 'image/jpeg');
     } catch (e) {}
   };
 
@@ -2130,22 +2244,27 @@ async function renderAll() {
       });
       if (out && out.blob && out.blob.size > 1000 && out.audioPath !== 'silent') {
         const hybridTag = out.audioPath === 'hybrid' ? ' (iOS 하이브리드)' : '';
+        const vurl = URL.createObjectURL(out.blob);
+        outUrls.push(vurl);
         addOut('영상 (MP4 · 30fps 고정)',
           `${(out.blob.size / 1048576).toFixed(1)}MB · ${out.duration.toFixed(1)}초 · ${out.frames}프레임 @30fps${hybridTag}`,
-          URL.createObjectURL(out.blob), `${name}.mp4`, out.blob, 'video/mp4');
+          vurl, `${name}.mp4`, out.blob, 'video/mp4');
         videoDone = true;
         frameInfo = `${out.frames}프레임 @30fps${hybridTag}`;
         el.renderBar.style.width = '100%';
         addThumb();
+        diagLog('info', `30fps MP4 저장 · ${(out.blob.size / 1048576).toFixed(1)}MB · ${out.frames}프레임 · 오디오 ${out.audioPath}${out.audioCodec ? '/' + out.audioCodec : ''}`);
       } else if (out && out.audioPath === 'silent') {
         // v1.8 — 소리 없는 MP4를 조용히 저장 목록에 올리지 않는다. 실시간 녹화로 다시 시도한다.
-        console.warn('[옹알이] 오디오를 넣지 못해 무음 MP4를 버리고 실시간 녹화로 폴백합니다');
+        diagLog('warn', '오디오를 넣지 못한 무음 MP4를 버리고 실시간 녹화로 폴백합니다', { frames: out.frames, size: out.blob && out.blob.size });
         el.renderMsg.className = 'status err';
         el.renderMsg.textContent = '영상은 만들었지만 소리를 넣지 못했어요. 실시간 녹화(소리 포함)로 다시 시도할게요…';
         await new Promise((r) => setTimeout(r, 150));
+      } else if (out && out.blob) {
+        diagLog('warn', '인코딩 결과가 너무 작아 버렸어요', { size: out.blob.size, audioPath: out.audioPath });
       }
     } catch (e) {
-      console.warn('30fps 고정 인코딩 실패 → 실시간 녹화로 전환', e);
+      diagLog('warn', '30fps 고정 인코딩 실패 → 실시간 녹화로 전환', e);
       el.renderMsg.textContent = '30fps 인코딩이 안 돼 실시간 녹화로 다시 시도해요…';
       await new Promise((r) => setTimeout(r, 120));
     }
@@ -2155,18 +2274,29 @@ async function renderAll() {
   if (!videoDone) {
     const canVideo = typeof rc.captureStream === 'function' && !!window.MediaRecorder;
     if (canVideo) {
+      // v1.9 — 캔버스·오디오 캐처 트랙은 녹화가 끝나면 반드시 정지한다.
+      //        iOS는 살아있는 캐처 트랙이 남으면 다음 녹화가 비거나 실패한다.
+      let stream = null, dest = null, rec = null;
+      const cleanupCapture = () => {
+        try { if (rec && rec.state !== 'inactive') rec.stop(); } catch (e) {}
+        try { if (stream) stream.getTracks().forEach((t) => { try { t.stop(); } catch (e2) {} }); } catch (e) {}
+        try { if (dest) { dest.stream.getTracks().forEach((t) => { try { t.stop(); } catch (e2) {} }); dest.disconnect(); } } catch (e) {}
+        stream = null; dest = null; rec = null;
+      };
       try {
         const mime = pickMime();
         const ext = mime.includes('mp4') ? 'mp4' : 'webm';
-        const stream = rc.captureStream(30);
-        const dest = ctx.createMediaStreamDestination();
+        stream = rc.captureStream(30);
+        dest = ctx.createMediaStreamDestination();
         stream.addTrack(dest.stream.getAudioTracks()[0]);
 
-        const rec = new MediaRecorder(stream, mime
+        rec = new MediaRecorder(stream, mime
           ? { mimeType: mime, videoBitsPerSecond: RES.vbps, audioBitsPerSecond: RES.abps }
           : { videoBitsPerSecond: RES.vbps });
         const chunks = [];
         rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+        let recError = null;
+        rec.onerror = (e) => { recError = (e && e.error && e.error.message) || 'recorder error'; };
         const stopped = new Promise((r) => { rec.onstop = r; });
 
         const beatBuf = S.beatOn !== false ? await getBeatBuffer(ctx, arr) : null;
@@ -2199,27 +2329,35 @@ async function renderAll() {
           requestAnimationFrame(step);
         });
 
-        try { rec.stop(); } catch (e) {}
-        await stopped;
+        try { if (rec.state !== 'inactive') rec.stop(); } catch (e) {}
+        // v1.9 — onstop이 오지 않는 경우에도 영원히 멈춰 있지 않는다
+        await Promise.race([stopped, new Promise((r) => setTimeout(r, 3000))]);
         mix.stop();
         engine.pauseAll();
+        cleanupCapture();
         el.renderBar.style.width = '100%';
+        if (recError) diagLog('warn', '실시간 녹화 오류', recError);
 
         const blob = new Blob(chunks, { type: mime || 'video/webm' });
         if (blob.size > 1000) {
           const vidUrl = URL.createObjectURL(blob);
+          outUrls.push(vidUrl);
           addOut(`영상 (${ext.toUpperCase()})`, `${(blob.size / 1048576).toFixed(1)}MB · ${outDur.toFixed(1)}초`, vidUrl, `${name}.${ext}`, blob, (mime || 'video/webm').split(';')[0]);
           videoDone = true;
           frameInfo = '실시간 녹화(가변 프레임)';
+          diagLog('info', `실시간 녹화 저장 · ${ext.toUpperCase()} · ${(blob.size / 1048576).toFixed(1)}MB · ${outDur.toFixed(1)}초 · ${mime || '기본'}`);
         } else {
           el.renderMsg.className = 'status err';
           el.renderMsg.textContent = '영상 녹화가 비어 있어요. 오디오(WAV)로 저장해 주세요.';
         }
         addThumb();
       } catch (e) {
-        console.error(e);
+        diagLog('error', '실시간 녹화 실패', e);
+        cleanupCapture();
         el.renderMsg.className = 'status err';
         el.renderMsg.textContent = '이 브라우저에서는 영상 녹화가 막혔어요. 오디오(WAV)는 계속 만들 수 있어요.';
+      } finally {
+        cleanupCapture();
       }
     } else {
       el.renderMsg.className = 'status err';
@@ -2232,7 +2370,9 @@ async function renderAll() {
   await new Promise((r) => setTimeout(r, 60));
   try {
     const wav = await renderWav(arr);
-    addOut('오디오 (WAV 48kHz)', `${(wav.size / 1048576).toFixed(1)}MB · 어디서나 재생`, URL.createObjectURL(wav), `${name}.wav`);
+    const wurl = URL.createObjectURL(wav);
+    outUrls.push(wurl);
+    addOut('오디오 (WAV 48kHz)', `${(wav.size / 1048576).toFixed(1)}MB · 어디서나 재생`, wurl, `${name}.wav`);
     if (videoDone) {
       el.renderMsg.className = audioSilent ? 'status err' : 'status ok';
       const spTag = sp === 1 ? '' : ` · ⏩${sp.toFixed(2)}x`;
@@ -3236,7 +3376,7 @@ function bind() {
   el.btnPlay.addEventListener('click', play);
   el.btnStop.addEventListener('click', () => stopPlayback());
   el.btnRender.addEventListener('click', () => renderAll().catch((e) => {
-    console.error(e);
+    diagLog('error', '렌더링 중 오류', e);
     el.renderMsg.className = 'status err';
     el.renderMsg.textContent = '렌더링 중 오류가 났어요: ' + e.message;
     el.btnRender.disabled = false;
@@ -3245,6 +3385,15 @@ function bind() {
     const d = document.querySelector('details.help');
     d.open = true;
     d.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+
+  // v1.9 — 앱을 벗어나면(잠금·홈 이동) 미리보기를 멈춘다.
+  //        iOS는 화면이 가려지면 오디오 시계가 멈춰 미리보기가 '멈춘 것처럼' 보였다.
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) return;
+    if (playing) { diagLog('info', '화면이 가려져 미리보기를 멈췄어요'); stopPlayback(); }
+    if (tl.playing) tlStop(true);
+    try { if (actx && actx.state === 'running' && !rendering) actx.suspend(); } catch (e) {}
   });
 
   window.addEventListener('resize', () => { scheduleDraw(); setPlayhead(tl.t); if (S.voice) { drawWave(el.waveVoice, S.voice.peaks, { markers: S.voice.segments, color: 'rgba(255,255,255,.5)' }); drawBackWave(); } });
@@ -3334,6 +3483,20 @@ function shrinkImage(file, size) {
 
 async function init() {
   cacheEls();
+  installDiag({
+    version: 'v1.9',
+    build: BUILD,
+    info: () => ({
+      빌드: BUILD,
+      포맷: S.fmtId || '-',
+      길이: S.arr ? `${S.arr.total.toFixed(1)}초` : '-',
+      배속: `${clampNum(S.outputSpeed, 0.5, 2, 1).toFixed(2)}x`,
+      화질: S.renderRes || 'auto',
+      미리보기: playing ? `재생 중 t=${(playState ? (audioCtx().currentTime - playState.t0) : 0).toFixed(2)}` : '정지',
+      오디오컨텍스트: actx ? actx.state : '없음',
+      렌더중: rendering ? '예' : '아니오',
+    }),
+  });
   // 화질 기본값: 아이폰·모바일은 720p(끊김 적음), 넓은 화면은 1080p
   S.renderRes = S.renderRes || ((IS_IOS || IS_TOUCH) ? '720' : '1080');
   el.preview.width = 540;
@@ -3371,6 +3534,12 @@ async function init() {
     get clipList() { return clipList(); },
     get previewCount() { return previewPool.size + (segAudio ? 1 : 0) + (tl.playing ? 1 : 0) + (playing ? 1 : 0); },
     stopAllPreviewAudio,
+    diag: { log: diagLog, text: diagText, entries: diagEntries, clear: clearDiag },
+    get playing() { return playing; },
+    get audioState() { return actx ? actx.state : 'none'; },
+    get audioCtx() { return actx; },
+    get rendering() { return rendering; },
+    build: BUILD,
   };
   document.documentElement.dataset.ready = '1';
 }

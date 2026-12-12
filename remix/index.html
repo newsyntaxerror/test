@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="css/app.css?v=1.8.0">
+<link rel="stylesheet" href="css/app.css?v=1.9.0">
 </head>
 <body>
 <div class="app">
@@ -26,7 +26,10 @@
         <p id="subStatus">영상 → 목소리 자동 추출 → 비트 리믹스</p>
       </div>
     </div>
-    <button id="btnHelp" class="ghost icon" aria-label="도움말">?</button>
+    <div class="row tight">
+      <button id="btnDiag" class="ghost icon wide" aria-label="진단 로그">진단<i id="diagBadge" class="dgbadge" hidden></i></button>
+      <button id="btnHelp" class="ghost icon" aria-label="도움말">?</button>
+    </div>
   </header>
 
   <section class="stage" id="stage">
@@ -501,10 +504,23 @@
 
   <footer class="foot">
     <span>옹알이 리믹스</span>
-    <span id="verLabel">v1.8</span>
+    <span id="verLabel">v1.9</span>
   </footer>
 </div>
+<div id="diagPanel" class="diag" hidden>
+  <div class="diag-head">
+    <b>진단 로그</b>
+    <span id="diagMeta" class="dim"></span>
+    <span class="row tight">
+      <button id="diagCopy" class="ghost sm" type="button">복사</button>
+      <button id="diagClear" class="ghost sm" type="button">지우기</button>
+      <button id="diagClose" class="ghost sm" type="button" aria-label="닫기">✕</button>
+    </span>
+  </div>
+  <pre id="diagList" class="diag-list"></pre>
+  <p class="hint" id="diagHint">문제가 생겼을 때 <b>복사</b>를 눌러 이 내용을 그대로 보내주세요. 최근 기록만 남고, 영상은 어디에도 전송되지 않아요.</p>
+</div>
 <div id="toast" class="toast" hidden></div>
-<script type="module" src="js/app.js?v=1.8.0"></script>
+<script type="module" src="js/app.js?v=1.9.0"></script>
 </body>
 </html>

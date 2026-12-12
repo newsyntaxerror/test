@@ -508,14 +508,33 @@ export function drawScene(c, S) {
     let sizes = items.map((it) => Math.max(26, Math.round(baseSize * it.scale)));
     // 키운 글자는 영상 폭보다 조금 넓게(프레임 안쪽)까지 허용 — 기본 크기는 v1.7과 그대로
     const maxWSoft = Math.min(W - 40, Math.round(maxW * 1.15));
+    // v1.9 — 한 줄을 키우면 위쪽 여백을 조금 더 쓰고, 넘치는 줄만 줄인다.
+    //        (예전에는 160%로 키우면 두 줄이 같이 작아져 '크기 조절이 안 먹는' 것처럼 보였다)
+    const inkBottom = lay.title.inkBottom || maxH;
+    const allowedH = Math.max(maxH, Math.min(Math.round(inkBottom - 24), Math.round(maxH * 1.7)));
     const metricsOf = (arr) => arr.map((s, i) => lineMetrics(c, items[i].text, s));
-    const blockHeight = (arr) => metricsOf(arr).reduce((a, m, i) => a + m.h + (i ? gap : 0), 0);
-    const tooWide = (arr) => metricsOf(arr).some((m) => m.w > maxWSoft);
     let guard = 0;
-    while ((blockHeight(sizes) > maxH || tooWide(sizes)) && sizes.some((s) => s > 26) && guard++ < 160) {
-      const shrink = Math.min(0.94, Math.max(0.7, maxH / Math.max(1, blockHeight(sizes))));
-      sizes = sizes.map((s) => Math.max(26, Math.floor(s * shrink)));
+    while (guard++ < 240) {
+      const ms = metricsOf(sizes);
+      const h = ms.reduce((a, m, i) => a + m.h + (i ? gap : 0), 0);
+      const tall = h > allowedH;
+      const wide = ms.some((m) => m.w > maxWSoft);
+      if (!tall && !wide) break;
+      let changed = false;
+      for (let i = 0; i < sizes.length; i++) {
+        if (ms[i].w > maxWSoft && sizes[i] > 26) {
+          sizes[i] = Math.max(26, Math.floor(sizes[i] * 0.92));
+          changed = true;
+        }
+      }
+      if (!changed && tall) {
+        let k = 0;
+        for (let i = 1; i < sizes.length; i++) if (sizes[i] > sizes[k]) k = i;
+        if (sizes[k] > 26) { sizes[k] = Math.max(26, Math.floor(sizes[k] * 0.94)); changed = true; }
+      }
+      if (!changed) break;
     }
+    const blockHeight = (arr) => metricsOf(arr).reduce((a, m, i) => a + m.h + (i ? gap : 0), 0);
     const blockH = blockHeight(sizes);
     const top = lay.title.inkBottom - blockH;
 

@@ -575,3 +575,31 @@ input[type="checkbox"].big, .switchrow input[type="checkbox"] {
   color: var(--dim); font-size: 11px; font-weight: 700;
 }
 .tsrow .slider { margin: 9px 0 1px; }
+
+/* ── 진단 로그 (v1.9) ───────────────────────────── */
+.ghost.icon.wide { width: auto; min-width: 46px; padding: 0 9px; font-size: 11.5px; position: relative; }
+.ghost.icon.has-err { border-color: rgba(255, 80, 80, .55); color: #ff8a8a; }
+.dgbadge {
+  position: absolute; top: -5px; right: -5px; min-width: 16px; height: 16px; padding: 0 4px;
+  border-radius: 999px; background: #ff3b3b; color: #fff; font-size: 10px; font-style: normal;
+  font-weight: 800; line-height: 16px; text-align: center; box-shadow: 0 2px 6px rgba(0, 0, 0, .45);
+}
+.diag {
+  position: fixed; left: 8px; right: 8px; bottom: calc(8px + var(--safe-b)); z-index: 90;
+  max-width: 560px; margin: 0 auto; max-height: min(66vh, 520px);
+  display: flex; flex-direction: column; gap: 6px;
+  background: rgba(12, 12, 16, .97); border: 1px solid var(--line2); border-radius: 14px;
+  padding: 10px 10px 8px; box-shadow: 0 18px 44px rgba(0, 0, 0, .6);
+  animation: pop .16s ease-out;
+}
+.diag-head { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
+.diag-head b { font-size: 12.5px; }
+.diag-head .dim { font-size: 10.5px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.diag-list {
+  margin: 0; padding: 8px; overflow: auto; flex: 1; min-height: 90px;
+  background: rgba(255, 255, 255, .03); border: 1px solid var(--line); border-radius: 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10.5px; line-height: 1.5; color: #d8d8e0; white-space: pre-wrap; word-break: break-word;
+  -webkit-overflow-scrolling: touch; user-select: text; -webkit-user-select: text;
+}
+.diag .hint { margin: 0; font-size: 10.5px; line-height: 1.45; }

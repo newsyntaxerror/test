@@ -224,9 +224,11 @@ async function encodeAudioTrack(audioBuffer, acfg, muxer, onProgress) {
   const L = audioBuffer.getChannelData(0);
   const R = audioBuffer.numberOfChannels > 1 ? audioBuffer.getChannelData(1) : L;
   let error = null;
+  let emitted = 0;                 // v1.9 — 인코더가 청크를 하나도 내보내지 않으면 소리 없는 MP4가 된다
   const enc = new AudioEncoder({
     output: (chunk, meta) => {
       try {
+        emitted++;
         if (acfg.mux === 'aac') {
           const dc = meta && meta.decoderConfig;
           const desc = dc && dc.description;
@@ -268,6 +270,7 @@ async function encodeAudioTrack(audioBuffer, acfg, muxer, onProgress) {
   }
   try { enc.close(); } catch (e) {}
   if (error) throw error;
+  if (!emitted) throw new Error('오디오 인코더가 소리를 하나도 내보내지 못했어요');
 }
 
 // ── 오디오 B: MediaRecorder(오디오 전용) → AAC/Opus 프레임 추출 ──
