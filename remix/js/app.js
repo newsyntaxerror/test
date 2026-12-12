@@ -2182,7 +2182,8 @@ async function renderAll() {
           const step = () => {
             const t = (ctx.currentTime - t0) * sp;   // 타임라인 초(배속 반영)
             if (t < 0) { requestAnimationFrame(step); return; }
-            if (!started) { started = true; try { rec.start(250); } catch (e) {} engine.playNow(); }
+            // iOS 사파리는 MP4 녹화에서 작은 timeslice에 빈 조각을 내거나(301507) 조각 없이 찍으면 영상이 멈춘다(315091) → 1초 조각
+            if (!started) { started = true; try { rec.start(IS_IOS ? 1000 : 250); } catch (e) {} engine.playNow(); }
             if (t >= arr.total + 0.01) { resolve(); return; }
             engine.sync(t);
             engine.follow(t);
