@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="css/app.css?v=1.7.0">
+<link rel="stylesheet" href="css/app.css?v=1.8.0">
 </head>
 <body>
 <div class="app">
@@ -412,6 +412,42 @@
       </div>
       <label class="field"><span>후킹 1줄</span><input id="title1" class="text" type="text" value="뿌애!" maxlength="40" placeholder="예: 뿌애!"></label>
       <label class="field"><span>후킹 2줄</span><input id="title2" class="text" type="text" value="*140*BPM 테크노 리믹스" maxlength="40" placeholder="예: *140*BPM 테크노 리믹스"></label>
+
+      <div class="tsblock">
+        <div class="tsrow">
+          <div class="tshead"><b>헤드라인 색 · 크기</b><span class="dim">후킹 1줄</span></div>
+          <div class="swrow" id="swTitle1">
+            <button class="sw" data-color="#FFFFFF" style="--c:#FFFFFF" aria-label="흰색"></button>
+            <button class="sw" data-color="#FF2A85" style="--c:#FF2A85" aria-label="핑크"></button>
+            <button class="sw" data-color="#00F5D4" style="--c:#00F5D4" aria-label="민트"></button>
+            <button class="sw" data-color="#FFE600" style="--c:#FFE600" aria-label="노랑"></button>
+            <button class="sw" data-color="#111111" style="--c:#111111" aria-label="검정"></button>
+            <label class="sw pick" aria-label="색 직접 고르기">
+              <input type="color" id="title1Color" value="#FFFFFF">
+              <span>+</span>
+            </label>
+            <button class="sw reset" data-reset="1">기본</button>
+          </div>
+          <label class="slider"><span>크기</span><input id="title1Size" type="range" min="0.6" max="1.6" step="0.05" value="1"><output id="title1SizeOut">100%</output></label>
+        </div>
+        <div class="tsrow">
+          <div class="tshead"><b>후킹 2줄 색 · 크기</b><span class="dim">두 번째 줄</span></div>
+          <div class="swrow" id="swTitle2">
+            <button class="sw" data-color="#FFFFFF" style="--c:#FFFFFF" aria-label="흰색"></button>
+            <button class="sw" data-color="#FF2A85" style="--c:#FF2A85" aria-label="핑크"></button>
+            <button class="sw" data-color="#00F5D4" style="--c:#00F5D4" aria-label="민트"></button>
+            <button class="sw" data-color="#FFE600" style="--c:#FFE600" aria-label="노랑"></button>
+            <button class="sw" data-color="#111111" style="--c:#111111" aria-label="검정"></button>
+            <label class="sw pick" aria-label="색 직접 고르기">
+              <input type="color" id="title2Color" value="#FFFFFF">
+              <span>+</span>
+            </label>
+            <button class="sw reset" data-reset="1">기본</button>
+          </div>
+          <label class="slider"><span>크기</span><input id="title2Size" type="range" min="0.6" max="1.6" step="0.05" value="1"><output id="title2SizeOut">100%</output></label>
+        </div>
+        <p class="hint">색·크기는 <b>미리보기와 저장 영상(MP4)</b>에 그대로 들어가요. <b>*단어*</b>로 감싸면 포맷의 강조색이 입혀져요. <b>기본</b>을 누르면 포맷 글자색으로 돌아가요.</p>
+      </div>
       <div class="sliders">
         <label class="slider"><span>목소리</span><input id="voiceVol" type="range" min="0" max="1.5" step="0.01" value="1"><output id="voiceVolOut">100%</output></label>
         <label class="slider"><span>장르 비트</span><input id="beatVol" type="range" min="0" max="1.5" step="0.01" value="0.8"><output id="beatVolOut">80%</output></label>
@@ -465,10 +501,10 @@
 
   <footer class="foot">
     <span>옹알이 리믹스</span>
-    <span id="verLabel">v1.7</span>
+    <span id="verLabel">v1.8</span>
   </footer>
 </div>
 <div id="toast" class="toast" hidden></div>
-<script type="module" src="js/app.js?v=1.7.0"></script>
+<script type="module" src="js/app.js?v=1.8.0"></script>
 </body>
 </html>

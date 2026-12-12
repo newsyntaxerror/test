@@ -541,3 +541,37 @@ input[type="checkbox"].big, .switchrow input[type="checkbox"] {
 .tledit input[type="range"] { touch-action: pan-y; }
 
 #btnSongUrl { flex: none; white-space: nowrap; }
+
+/* ── v1.8 헤드라인·후킹 2줄 색·크기 ─────────────── */
+.tsblock {
+  margin: 12px 0 6px; padding: 11px 12px 8px; border-radius: 14px;
+  border: 1px solid var(--line); background: rgba(255, 255, 255, .035);
+}
+.tsrow + .tsrow { margin-top: 10px; padding-top: 11px; border-top: 1px dashed var(--line); }
+.tshead { display: flex; align-items: baseline; gap: 7px; margin-bottom: 8px; }
+.tshead b { font-size: 12.5px; font-weight: 800; }
+.tshead .dim { font-size: 10.5px; color: var(--dim2); }
+.swrow { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.sw {
+  width: 34px; height: 34px; padding: 0; border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, .22); background: var(--c, #fff);
+  position: relative; cursor: pointer; flex: none;
+  transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease;
+}
+.sw:active { transform: scale(.94); }
+.sw.on { border-color: #fff; box-shadow: 0 0 0 3px rgba(255, 42, 133, .55); }
+.sw.pick {
+  display: grid; place-items: center; overflow: hidden;
+  background: conic-gradient(from 210deg, #ff2a85, #ffe600, #00f5d4, #7a1bff, #ff2a85);
+}
+.sw.pick span { font-size: 14px; font-weight: 900; color: #0b0b0d; line-height: 1; pointer-events: none; }
+.sw.pick input {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  opacity: 0; border: 0; padding: 0; cursor: pointer;
+}
+.sw.reset {
+  width: auto; flex: none; border-radius: 999px; padding: 0 11px; height: 34px;
+  background: transparent; border: 1px solid var(--line2);
+  color: var(--dim); font-size: 11px; font-weight: 700;
+}
+.tsrow .slider { margin: 9px 0 1px; }

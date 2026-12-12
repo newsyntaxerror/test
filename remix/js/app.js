@@ -1,11 +1,11 @@
 // 옹알이 리믹스 — 앱 로직
-import { loadAssets, drawScene, drawWave, setCustomLogo, canvasToBlob, W, H } from './draw.js?v=1.7.0';
-import { encodeMp4, sourceTimeAt, shotRate, shotMoves, webCodecsSupported, webCodecsVideoSupported, webCodecsAudioSupported, hybridAudioSupported } from './encode.js?v=1.7.0';
-import { decodeMedia, decodeMediaFile, detectVoice, estimateBpm, waveformPeaks, detectGridOffset } from './analyze.js?v=1.7.0';
-import { buildBeat, makeIR, encodeWav, GENRES } from './dsp.js?v=1.7.0';
-import { buildArrangement, defaultSections, fitToSeconds, totalBeats, newSection, labelFor, SECTION_KINDS } from './arrange.js?v=1.7.0';
-import { BUILTINS, loadUserFormats, saveUserFormats, cloneFormat } from './formats.js?v=1.7.0';
-import { tryYoutube } from './yt.js?v=1.7.0';
+import { loadAssets, drawScene, drawWave, setCustomLogo, canvasToBlob, W, H } from './draw.js?v=1.8.0';
+import { encodeMp4, sourceTimeAt, shotRate, shotMoves, webCodecsSupported, webCodecsVideoSupported, webCodecsAudioSupported, hybridAudioSupported } from './encode.js?v=1.8.0';
+import { decodeMedia, decodeMediaFile, detectVoice, estimateBpm, waveformPeaks, detectGridOffset } from './analyze.js?v=1.8.0';
+import { buildBeat, makeIR, encodeWav, GENRES } from './dsp.js?v=1.8.0';
+import { buildArrangement, defaultSections, fitToSeconds, totalBeats, newSection, labelFor, SECTION_KINDS } from './arrange.js?v=1.8.0';
+import { BUILTINS, loadUserFormats, saveUserFormats, cloneFormat } from './formats.js?v=1.8.0';
+import { tryYoutube } from './yt.js?v=1.8.0';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => Array.from(document.querySelectorAll(s));
@@ -53,6 +53,10 @@ const S = {
   fitY: 0.42,
   title1: '뿌애!',
   title2: '*140*BPM 테크노 리믹스',
+  title1Color: null,    // null = 포맷 기본 글자색 · v1.8 헤드라인 색
+  title2Color: null,    // null = 포맷 기본 글자색 · v1.8 후킹 2번째 줄 색
+  title1Scale: 1,       // v1.8 헤드라인 크기 배율(0.6~1.6)
+  title2Scale: 1,       // v1.8 후킹 2번째 줄 크기 배율(0.6~1.6)
   lenUnit: 'sec',
   arr: null,
 };
@@ -393,6 +397,10 @@ function sceneAt(t, videoEl, opts = {}) {
     beat: (S.arr && S.arr.beat) || 60 / (S.bpm || 140),
     title1: S.title1,
     title2: S.title2,
+    title1Color: S.title1Color,
+    title2Color: S.title2Color,
+    title1Scale: S.title1Scale,
+    title2Scale: S.title2Scale,
     bpm: S.bpm,
     genreLabel: GENRES[S.genre].label,
     fitY: S.fitY,
@@ -1813,9 +1821,36 @@ function syncFormatInputs() {
   el.badgeText.disabled = !(f.badge && f.badge.show);
   el.btnDelFmt.hidden = !!f.builtin;
   el.dropLogo.hidden = ((f.badge && f.badge.logo) || 'cat') !== 'custom';
+  syncTitleStyle();
 }
 
 const toHex = (c) => (/^#/.test(c) && (c.length === 7 || c.length === 4) ? c : '#000000');
+const isHexColor = (c) => typeof c === 'string' && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(c);
+
+// v1.8 — 헤드라인·후킹 2번째 줄의 색과 크기
+function lineColorDefault(line) {
+  const f = S.fmt || {};
+  return toHex(f.titleColor || (f.mode === 'cream' ? '#111111' : '#FFFFFF'));
+}
+
+function syncTitleStyle() {
+  const rows = [
+    [1, el.title1Color, el.title1Size, el.title1SizeOut, el.swTitle1],
+    [2, el.title2Color, el.title2Size, el.title2SizeOut, el.swTitle2],
+  ];
+  for (const [line, cIn, sIn, sOut, swBox] of rows) {
+    const cur = toHex((line === 1 ? S.title1Color : S.title2Color) || lineColorDefault(line));
+    if (cIn) cIn.value = cur;
+    const scale = line === 1 ? S.title1Scale : S.title2Scale;
+    if (sIn) sIn.value = String(scale);
+    if (sOut) sOut.textContent = `${Math.round(scale * 100)}%`;
+    if (swBox) {
+      swBox.querySelectorAll('button[data-color]').forEach((b) => {
+        b.classList.toggle('on', String(b.dataset.color || '').toLowerCase() === cur.toLowerCase());
+      });
+    }
+  }
+}
 
 function loadCustomLogo(dataUrl) {
   const img = new Image();
@@ -1877,6 +1912,8 @@ function saveState() {
       fxMode: S.fxMode, fx: S.fx,
       autoEdit: S.autoEdit, cutBeats: S.cutBeats, punch: S.punch, flash: S.flash, pulse: S.pulse, fitY: S.fitY,
       title1: S.title1, title2: S.title2, lenUnit: S.lenUnit,
+      title1Color: S.title1Color, title2Color: S.title2Color,
+      title1Scale: S.title1Scale, title2Scale: S.title2Scale,
       trim: S.trim, offsetBack: S.offsetBack,
       voiceFx: S.voiceFx, voiceTrack: S.voiceTrack, voiceClips: S.voiceClips, beatTrack: S.beatTrack,
       songTrack: S.songTrack, songOn: S.songOn, outputSpeed: S.outputSpeed,
@@ -1934,6 +1971,10 @@ function loadState() {
   S.fitY = clamp(num(d.fitY, 0.42), 0, 1);
   if (typeof d.title1 === 'string') S.title1 = d.title1;
   if (typeof d.title2 === 'string') S.title2 = d.title2;
+  S.title1Color = isHexColor(d.title1Color) ? d.title1Color : null;
+  S.title2Color = isHexColor(d.title2Color) ? d.title2Color : null;
+  S.title1Scale = clamp(num(d.title1Scale, 1), 0.6, 1.6);
+  S.title2Scale = clamp(num(d.title2Scale, 1), 0.6, 1.6);
   S.lenUnit = d.lenUnit === 'bar' ? 'bar' : 'sec';
   if (d.trim) S.trim = d.trim;
   S.offsetBack = num(d.offsetBack, 0);
@@ -2087,8 +2128,8 @@ async function renderAll() {
           }
         },
       });
-      if (out && out.blob && out.blob.size > 1000) {
-        const hybridTag = out.audioPath === 'hybrid' ? ' (iOS 하이브리드)' : out.audioPath === 'silent' ? ' (무음)' : '';
+      if (out && out.blob && out.blob.size > 1000 && out.audioPath !== 'silent') {
+        const hybridTag = out.audioPath === 'hybrid' ? ' (iOS 하이브리드)' : '';
         addOut('영상 (MP4 · 30fps 고정)',
           `${(out.blob.size / 1048576).toFixed(1)}MB · ${out.duration.toFixed(1)}초 · ${out.frames}프레임 @30fps${hybridTag}`,
           URL.createObjectURL(out.blob), `${name}.mp4`, out.blob, 'video/mp4');
@@ -2096,11 +2137,12 @@ async function renderAll() {
         frameInfo = `${out.frames}프레임 @30fps${hybridTag}`;
         el.renderBar.style.width = '100%';
         addThumb();
-        if (out.audioPath === 'silent') {
-          audioSilent = true;
-          el.renderMsg.className = 'status err';
-          el.renderMsg.textContent = '영상은 30fps로 만들었지만 소리를 넣지 못해 무음이에요. WAV 오디오를 함께 저장해 주세요.';
-        }
+      } else if (out && out.audioPath === 'silent') {
+        // v1.8 — 소리 없는 MP4를 조용히 저장 목록에 올리지 않는다. 실시간 녹화로 다시 시도한다.
+        console.warn('[옹알이] 오디오를 넣지 못해 무음 MP4를 버리고 실시간 녹화로 폴백합니다');
+        el.renderMsg.className = 'status err';
+        el.renderMsg.textContent = '영상은 만들었지만 소리를 넣지 못했어요. 실시간 녹화(소리 포함)로 다시 시도할게요…';
+        await new Promise((r) => setTimeout(r, 150));
       }
     } catch (e) {
       console.warn('30fps 고정 인코딩 실패 → 실시간 녹화로 전환', e);
@@ -2652,6 +2694,7 @@ function syncControls() {
   el.pitchOut.textContent = S.mix.pitch.toFixed(2);
   el.title1.value = S.title1;
   el.title2.value = S.title2;
+  syncTitleStyle();
   el.autoEdit.checked = S.autoEdit;
   el.editOpts.classList.toggle('off', !S.autoEdit);
   el.cutBeats.value = String(S.cutBeats);
@@ -3145,6 +3188,35 @@ function bind() {
   // 사운드 · 제목
   el.title1.addEventListener('input', () => { S.title1 = el.title1.value; saveState(); scheduleDraw(); });
   el.title2.addEventListener('input', () => { S.title2 = el.title2.value; saveState(); scheduleDraw(); });
+
+  // v1.8 — 헤드라인·후킹 2번째 줄 색·크기
+  const bindTitleStyle = (line) => {
+    const swBox = line === 1 ? el.swTitle1 : el.swTitle2;
+    const cIn = line === 1 ? el.title1Color : el.title2Color;
+    const sIn = line === 1 ? el.title1Size : el.title2Size;
+    const sOut = line === 1 ? el.title1SizeOut : el.title2SizeOut;
+    const setColor = (hex) => {
+      const v = isHexColor(hex) ? hex.toUpperCase() : null;
+      if (line === 1) S.title1Color = v; else S.title2Color = v;
+      syncTitleStyle(); saveState(); scheduleDraw();
+    };
+    if (cIn) cIn.addEventListener('input', () => setColor(cIn.value));
+    if (swBox) {
+      swBox.querySelectorAll('button[data-color]').forEach((b) => b.addEventListener('click', () => setColor(b.dataset.color)));
+      swBox.querySelectorAll('button[data-reset]').forEach((b) => b.addEventListener('click', () => setColor(null)));
+    }
+    if (sIn) {
+      sIn.addEventListener('input', () => {
+        const v = clamp(+sIn.value, 0.6, 1.6);
+        if (line === 1) S.title1Scale = v; else S.title2Scale = v;
+        if (sOut) sOut.textContent = `${Math.round(v * 100)}%`;
+        scheduleDraw();
+      });
+      sIn.addEventListener('change', saveState);
+    }
+  };
+  bindTitleStyle(1);
+  bindTitleStyle(2);
   const bindSlider = (node, out, key, fmt, after) => {
     node.addEventListener('input', () => {
       S.mix[key] = +node.value;
@@ -3214,6 +3286,10 @@ function cacheEls() {
     badgeLogo: 'badgeLogo', badgeText: 'badgeText', dropLogo: 'dropLogo', fileLogo: 'fileLogo',
     btnSaveFmt: 'btnSaveFmt', btnDelFmt: 'btnDelFmt',
     title1: 'title1', title2: 'title2',
+    title1Color: 'title1Color', title2Color: 'title2Color',
+    title1Size: 'title1Size', title1SizeOut: 'title1SizeOut',
+    title2Size: 'title2Size', title2SizeOut: 'title2SizeOut',
+    swTitle1: 'swTitle1', swTitle2: 'swTitle2',
     voiceVol: 'voiceVol', voiceVolOut: 'voiceVolOut', beatVol: 'beatVol', beatVolOut: 'beatVolOut',
     reverb: 'reverb', reverbOut: 'reverbOut', pitch: 'pitch', pitchOut: 'pitchOut',
     btnRender: 'btnRender', renderBox: 'renderBox', renderBar: 'renderBar', renderMsg: 'renderMsg',

@@ -6,14 +6,15 @@
 //   A) AudioEncoder가 있으면(v1.3과 동일) AAC/Opus로 직접 인코딩.
 //   B) iOS 17/18 Safari처럼 AudioEncoder가 없으면(v1.4 하이브리드) 완성된 믹스를
 //      MediaRecorder로 '소리만' 녹음해 그 MP4에서 AAC 프레임을 꺼내 비디오와 합친다.
-import { Muxer, ArrayBufferTarget } from './mp4-muxer.js?v=1.7.0';
+import { Muxer, ArrayBufferTarget } from './mp4-muxer.js?v=1.8.0';
 import {
   audioRecorderSupported,
   pickAudioRecorderMime,
   recordAudioMp4,
   measureAudioStart,
   demuxAudioMp4,
-} from './audio-mp4.js?v=1.7.0';
+  isWebKit,
+} from './audio-mp4.js?v=1.8.0';
 
 export const FPS = 30;
 
@@ -58,6 +59,40 @@ export async function pickVideoConfig(res) {
     } catch (e) { /* 다음 후보 */ }
   }
   return null;
+}
+
+// ── AAC AudioSpecificConfig 도우미 ────────────────────────
+// iOS 26 사파리의 AudioEncoder는 description에 esds 통째(약 40바이트)를 넣어 보낸다(WebKit 302253).
+// 그대로 MP4에 쓰면 AVFoundation이 0채널 AAC로 읽어 '소리가 안 나는' 트랙이 된다.
+// 표준 ASC(2바이트)로 바꿔 쓴다.
+const AAC_RATES = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
+
+export function aacAsc(sampleRate, channels) {
+  const bits = [];
+  const push = (v, n) => { for (let i = n - 1; i >= 0; i--) bits.push((v >> i) & 1); };
+  push(2, 5);                              // AAC-LC
+  const fi = AAC_RATES.indexOf(sampleRate);
+  if (fi < 0) { push(15, 4); push(sampleRate, 24); } else push(fi, 4);
+  push(channels || 2, 4);
+  while (bits.length % 8) bits.push(0);
+  const out = new Uint8Array(bits.length / 8);
+  for (let i = 0; i < bits.length; i += 8) {
+    let b = 0;
+    for (let j = 0; j < 8; j++) b = (b << 1) | bits[i + j];
+    out[i / 8] = b;
+  }
+  return out;
+}
+
+function validAsc(desc) {
+  if (!desc) return false;
+  const u8 = desc instanceof Uint8Array ? desc : new Uint8Array(desc);
+  if (u8.length < 2 || u8.length > 5) return false;         // 정상 ASC는 2~5바이트
+  const objectType = u8[0] >> 3;
+  if (objectType < 1 || objectType > 4) return false;        // AAC 계열이 아니면 잘못된 값
+  const fi = ((u8[0] & 0x07) << 1) | (u8[1] >> 7);
+  if (fi > 12 && fi !== 15) return false;
+  return true;
 }
 
 // AAC(아이폰/사파리) → Opus(크롬 등) 순서.
@@ -190,7 +225,21 @@ async function encodeAudioTrack(audioBuffer, acfg, muxer, onProgress) {
   const R = audioBuffer.numberOfChannels > 1 ? audioBuffer.getChannelData(1) : L;
   let error = null;
   const enc = new AudioEncoder({
-    output: (chunk, meta) => { try { muxer.addAudioChunk(chunk, meta); } catch (e) { if (!error) error = e; } },
+    output: (chunk, meta) => {
+      try {
+        if (acfg.mux === 'aac') {
+          const dc = meta && meta.decoderConfig;
+          const desc = dc && dc.description;
+          if (dc && !validAsc(desc)) {
+            // WebKit(아이폰)가 보낸 잘못된 description → 표준 ASC로 교체
+            meta = { ...(meta || {}), decoderConfig: { ...dc, description: aacAsc(srcRate, 2) } };
+          } else if (!dc) {
+            meta = { ...(meta || {}), decoderConfig: { codec: 'mp4a.40.2', sampleRate: srcRate, numberOfChannels: 2, description: aacAsc(srcRate, 2) } };
+          }
+        }
+        muxer.addAudioChunk(chunk, meta);
+      } catch (e) { if (!error) error = e; }
+    },
     error: (e) => { error = e; },
   });
   enc.configure({ ...acfg.cfg, sampleRate: srcRate, numberOfChannels: 2 });
@@ -331,6 +380,8 @@ export async function encodeMp4(o) {
   if (audioBuffer) {
     if (webCodecsAudioSupported()) {
       acfg = await pickAudioConfig(audioBuffer.sampleRate);
+      // 아이폰 사진첩은 MP4 안의 Opus를 재생하지 않는다(무음) → AAC가 안 되면 MediaRecorder(AAC)로
+      if (acfg && acfg.mux === 'opus' && isWebKit() && audioRecorderSupported()) acfg = null;
     }
     if (!acfg) hybrid = await prepareHybridAudio(audioBuffer, audioContext, frames / FPS, onProgress);
   }

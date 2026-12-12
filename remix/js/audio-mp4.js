@@ -164,8 +164,10 @@ function readAudioEntry(u8, trak) {
   const entry = nextBox(u8, stsd.data + 8, stsd.end); // version/flags(4)+entry_count(4)
   if (!entry) return null;
   const kind = entry.type;
-  // 오디오 샘플 엔트리 고정부 28바이트 뒤에 자식 박스
-  const kids = childrenOf(u8, { ...entry, start: entry.start, hdr: entry.hdr + 28 });
+  // 오디오 SampleEntry 고정부는 version 0=28B, 1=44B, 2=64B (iOS AVAssetWriter는 version 1 + wave를 쓴다)
+  const version = entry.size >= entry.hdr + 8 ? readU16(u8, entry.data + 8) : 0;
+  const fixed = version === 2 ? 64 : version === 1 ? 44 : 28;
+  const kids = childrenOf(u8, { ...entry, start: entry.start, hdr: entry.hdr + fixed });
   let codec = null;
   let sampleRate = 0;
   let channels = 0;
@@ -174,7 +176,12 @@ function readAudioEntry(u8, trak) {
     codec = 'aac';
     channels = readU16(u8, entry.data + 16) || 2;
     sampleRate = readU32(u8, entry.data + 24) >>> 16;
-    const esds = findBox(kids, 'esds');
+    // QuickTime 스타일은 esds가 wave 안에 들어있다
+    let esds = findBox(kids, 'esds');
+    if (!esds) {
+      const wave = findBox(kids, 'wave');
+      if (wave) esds = findBox(childrenOf(u8, { ...wave, start: wave.start, hdr: wave.hdr + 4 }), 'esds') || findBox(childrenOf(u8, wave), 'esds');
+    }
     if (esds) {
       const info = parseEsds(esds, u8);
       if (info) {
@@ -484,47 +491,81 @@ export function audioRecorderSupported() {
   return !!pickAudioRecorderMime();
 }
 
-/**
- * 완성된 48kHz 믹스를 '소리만' 실시간 녹음한다. (영상 트랙 없음)
- * @returns {Promise<{blob:Blob, mime:string, intendedOffset:number}|null>}
- */
-export async function recordAudioMp4(audioBuffer, opts = {}) {
-  const { audioContext, onProgress } = opts;
-  const mime = pickAudioRecorderMime();
-  if (!mime || !audioBuffer) return null;
-  const AC = window.AudioContext || window.webkitAudioContext;
-  let ctx = audioContext;
-  let own = false;
-  if (!ctx) { ctx = new AC({ sampleRate: audioBuffer.sampleRate }); own = true; }
-  try { if (ctx.state !== 'running') await ctx.resume(); } catch (e) { /* 무시 */ }
+// WebKit(사파리·iOS)인지 — MediaRecorder의 MP4 인코더가 플랫폼마다 달라 분기한다.
+let cachedIsWebKit = null;
+export function isWebKit() {
+  if (cachedIsWebKit !== null) return cachedIsWebKit;
+  try {
+    const ua = navigator.userAgent || '';
+    const vendor = navigator.vendor || '';
+    cachedIsWebKit = /Apple/.test(vendor) && /Safari/.test(ua) && !/Chrome|CriOS|Chromium|Edg|OPR|Android|Firefox/.test(ua);
+  } catch (e) { cachedIsWebKit = false; }
+  return cachedIsWebKit;
+}
 
+// 녹음한 Blob이 실제로 소리가 있는지 확인 — 판정할 수 없으면 null
+async function blobAudible(blob, ctx) {
+  try {
+    const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
+    const ch = buf.getChannelData(0);
+    let peak = 0;
+    for (let i = 0; i < ch.length; i += 11) { const v = Math.abs(ch[i]); if (v > peak) peak = v; }
+    return { audible: peak > 1e-4, peak, duration: buf.duration };
+  } catch (e) {
+    return null;
+  }
+}
+
+// 한 번의 녹음 시도. timeslice=0 이면 조각 없이 rec.start() 로 시작한다.
+async function recordOnce(audioBuffer, ctx, mime, timeslice, onProgress) {
   const dest = ctx.createMediaStreamDestination();
+  // WebKit은 출력 쪽이 비어 있으면 그래프를 멈추는 경우가 있어, 무음(0) 경로로 계속 당기게 한다.
+  const keep = ctx.createGain();
+  keep.gain.value = 0;
   const src = ctx.createBufferSource();
   src.buffer = audioBuffer;
   src.connect(dest);
+  src.connect(keep);
+  keep.connect(ctx.destination);
 
-  let rec;
-  try { rec = new window.MediaRecorder(dest.stream, { mimeType: mime, audioBitsPerSecond: 192000 }); }
-  catch (e) { try { rec = new window.MediaRecorder(dest.stream); } catch (e2) { return null; } }
+  const cleanup = () => {
+    try { src.disconnect(); } catch (e) {}
+    try { dest.disconnect(); } catch (e) {}
+    try { keep.disconnect(); } catch (e) {}
+    // iOS는 살아있는 캡처 트랙이 남으면 다음 녹음이 비어 버린다 → 반드시 정리
+    try { dest.stream.getTracks().forEach((t) => { try { t.stop(); } catch (e2) {} }); } catch (e) {}
+  };
 
+  let rec = null;
   const chunks = [];
   let recError = null;
-  const stopped = new Promise((resolve) => { rec.onstop = resolve; });
+  let stoppedResolve = null;
+  const stopped = new Promise((resolve) => { stoppedResolve = resolve; });
+  try {
+    rec = new window.MediaRecorder(dest.stream, { mimeType: mime, audioBitsPerSecond: 192000 });
+  } catch (e) {
+    try { rec = new window.MediaRecorder(dest.stream); } catch (e2) {
+      cleanup();
+      return { error: 'MediaRecorder 생성 실패: ' + ((e2 && e2.message) || e2) };
+    }
+  }
   rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
-  rec.onerror = (e) => { recError = e; };
+  rec.onerror = (e) => { recError = (e && e.error && e.error.message) || 'recorder error'; };
+  rec.onstop = () => { if (stoppedResolve) stoppedResolve(); };
 
   const total = audioBuffer.duration;
   const lead = 0.06;                       // 녹음 시작과 소리 시작 사이 여유
   const t0 = ctx.currentTime + lead;
   try {
-    rec.start(250);
+    if (timeslice > 0) rec.start(timeslice); else rec.start();
     src.start(t0);
   } catch (e) {
-    try { rec.stop(); } catch (e2) {}
-    return null;
+    try { if (rec.state !== 'inactive') rec.stop(); } catch (e2) {}
+    cleanup();
+    return { error: '녹음 시작 실패: ' + ((e && e.message) || e) };
   }
 
-  const endAt = t0 + total + 0.28;
+  const endAt = t0 + total + 0.35;
   await new Promise((resolve) => {
     const tick = () => {
       if (recError) { resolve(); return; }
@@ -538,12 +579,52 @@ export async function recordAudioMp4(audioBuffer, opts = {}) {
 
   try { src.stop(); } catch (e) { /* 이미 끝남 */ }
   try { if (rec.state !== 'inactive') rec.stop(); } catch (e) { /* 무시 */ }
-  await Promise.race([stopped, new Promise((r) => setTimeout(r, 1500))]);
-  if (own) { try { ctx.close(); } catch (e) {} }
+  await Promise.race([stopped, new Promise((r) => setTimeout(r, 2000))]);
+  cleanup();
 
   const blob = new Blob(chunks, { type: (rec && rec.mimeType) || mime });
-  if (!blob.size) return null;
-  return { blob, mime: blob.type || mime, intendedOffset: lead };
+  if (!blob.size) return { error: recError || '녹음된 소리가 비어 있어요(0바이트)' };
+  return { blob, mime: blob.type || mime, intendedOffset: lead, timeslice };
+}
+
+/**
+ * 완성된 48kHz 믹스를 '소리만' 실시간 녹음한다. (영상 트랙 없음)
+ * iOS 사파리는 timeslice가 짧으면 조각을 비워서 내보내는 버그가 있어(WebKit 301507),
+ * 1초 → 조각 없음 순서로 다시 시도하고, 녹음이 무음이면 다음 방법으로 넘어간다.
+ * @returns {Promise<{blob:Blob, mime:string, intendedOffset:number}|null>}
+ */
+export async function recordAudioMp4(audioBuffer, opts = {}) {
+  const { audioContext, onProgress } = opts;
+  const mime = pickAudioRecorderMime();
+  if (!mime || !audioBuffer) return null;
+  const AC = window.AudioContext || window.webkitAudioContext;
+  let ctx = audioContext;
+  let own = false;
+  if (!ctx) { ctx = new AC({ sampleRate: audioBuffer.sampleRate }); own = true; }
+  try { if (ctx.state !== 'running') await ctx.resume(); } catch (e) { /* 무시 */ }
+
+  const webkit = isWebKit();
+  const isMp4 = /mp4/.test(mime);
+  // 1순위: iOS 26 사파리 MP4 인코더가 1초 이상 조각을 요구한다 → 1000ms
+  // 2순위: 조각 없이 한 번에
+  // 3순위: 크롬·기타 250ms
+  const attempts = isMp4
+    ? (webkit ? [1000, 0, 250] : [1000, 0])
+    : [250, 0];
+  let lastError = '';
+  try {
+    for (const ts of attempts) {
+      const r = await recordOnce(audioBuffer, ctx, mime, ts, onProgress);
+      if (!r || !r.blob) { lastError = (r && r.error) || lastError; continue; }
+      const check = await blobAudible(r.blob, ctx);
+      if (check && check.audible === false) { lastError = '녹음이 무음이었어요'; continue; }
+      return r;
+    }
+    if (lastError) console.warn('[옹알이] 오디오 녹음 실패:', lastError, { mime, webkit });
+    return null;
+  } finally {
+    if (own) { try { ctx.close(); } catch (e) {} }
+  }
 }
 
 /**

@@ -78,12 +78,14 @@ function fitLines(c, lines, maxW, maxH, gap, scale = 1, start = 178) {
   return 26;
 }
 
-function drawLines(c, lines, size, cx, top, gap, maxW) {
+function drawLineItems(c, items, sizes, cx, top, gap) {
   let y = top;
-  for (const line of lines) {
-    const m = lineMetrics(c, line, size);
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    const size = sizes[i];
+    const m = lineMetrics(c, it.text, size);
     c.font = font(size);
-    const rs = runs(line, c.__baseColor, c.__accentColor);
+    const rs = runs(it.text, it.color, c.__accentColor);
     const totalW = rs.reduce((a, r) => a + c.measureText(r.text).width, 0);
     let x = cx - totalW / 2;
     for (const r of rs) {
@@ -113,7 +115,7 @@ function modeLayout(fmt) {
       radius: 18,
       title: { inkBottom: box.y - 34, maxW: box.w * 0.94, maxH: 260, overlay: false, gap: 8 },
       badge: { cy: box.y + box.h + 96, scale: 0.9 },
-      trackLabel: true,
+      trackLabel: false,
       vignette: false,
     };
   }
@@ -480,17 +482,41 @@ export function drawScene(c, S) {
     c.strokeRect(24, 24, W - 48, H - 48);
   }
 
-  // 제목
-  const t1 = (S.title1 || '').trim();
-  const t2 = (S.title2 || '').trim();
-  const lines = [t1, t2].filter((x) => x.length);
-  if (lines.length) {
+  // 제목 — 1줄(헤드라인)·2줄(후킹)의 색과 크기를 따로 (v1.8)
+  const baseColor = fmt.titleColor || (dark ? '#FFFFFF' : '#111111');
+  const items = [];
+  if ((S.title1 || '').trim()) {
+    items.push({
+      text: S.title1.trim(),
+      color: S.title1Color || baseColor,
+      scale: Math.max(0.3, Math.min(2, S.title1Scale || 1)),
+    });
+  }
+  if ((S.title2 || '').trim()) {
+    items.push({
+      text: S.title2.trim(),
+      color: S.title2Color || baseColor,
+      scale: Math.max(0.3, Math.min(2, S.title2Scale || 1)),
+    });
+  }
+  if (items.length) {
     const maxW = lay.title.maxW;
     const maxH = lay.title.maxH;
     const gap = lay.title.gap;
-    const size = fitLines(c, lines, maxW, maxH, gap, fmt.fontScale || 1, 176);
-    const metrics = lines.map((l) => lineMetrics(c, l, size));
-    const blockH = metrics.reduce((a, m, i) => a + m.h + (i ? gap : 0), 0);
+    // 기존(v1.7)과 같은 공통 기본 크기를 먼저 잡고, 줄마다 배율만 곱한다
+    const baseSize = fitLines(c, items.map((it) => it.text), maxW, maxH, gap, fmt.fontScale || 1, 176);
+    let sizes = items.map((it) => Math.max(26, Math.round(baseSize * it.scale)));
+    // 키운 글자는 영상 폭보다 조금 넓게(프레임 안쪽)까지 허용 — 기본 크기는 v1.7과 그대로
+    const maxWSoft = Math.min(W - 40, Math.round(maxW * 1.15));
+    const metricsOf = (arr) => arr.map((s, i) => lineMetrics(c, items[i].text, s));
+    const blockHeight = (arr) => metricsOf(arr).reduce((a, m, i) => a + m.h + (i ? gap : 0), 0);
+    const tooWide = (arr) => metricsOf(arr).some((m) => m.w > maxWSoft);
+    let guard = 0;
+    while ((blockHeight(sizes) > maxH || tooWide(sizes)) && sizes.some((s) => s > 26) && guard++ < 160) {
+      const shrink = Math.min(0.94, Math.max(0.7, maxH / Math.max(1, blockHeight(sizes))));
+      sizes = sizes.map((s) => Math.max(26, Math.floor(s * shrink)));
+    }
+    const blockH = blockHeight(sizes);
     const top = lay.title.inkBottom - blockH;
 
     if (lay.title.overlay) {
@@ -507,19 +533,7 @@ export function drawScene(c, S) {
       c.shadowOffsetY = 6;
       if (fmt.neon) c.shadowColor = 'rgba(0,245,212,.35)';
     }
-    drawLines(c, lines, size, W / 2, top, gap, maxW);
-    c.restore();
-  }
-
-  // 트랙 라벨 (네온 전용)
-  if (lay.trackLabel) {
-    c.save();
-    c.font = font(34, 700);
-    c.textAlign = 'center';
-    c.fillStyle = 'rgba(0,245,212,.9)';
-    c.shadowColor = 'rgba(0,245,212,.8)';
-    c.shadowBlur = 16;
-    c.fillText(`${S.bpm || 140} BPM · ${(S.genreLabel || 'TECHNO').toUpperCase()}`, W / 2, lay.badge.cy + 118);
+    drawLineItems(c, items, sizes, W / 2, top, gap);
     c.restore();
   }
 
