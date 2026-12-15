@@ -104,28 +104,9 @@ export function computeLayout(fmt, aspect) {
       size: 52,
     };
 
-  let badgeCy = Math.min(H1 - 150, Math.round(belowTop + Math.max(90, Math.min(belowSpace * 0.55, 210))));
+  const badgeCy = Math.min(H1 - 150, Math.round(belowTop + Math.max(90, Math.min(belowSpace * 0.55, 210))));
 
-  // 위아래 균형 — 가로 영상처럼 틀 위아래로 빈 공간이 크게 남으면, 영상+배지가
-  // 화면 위쪽에 몰려 아래가 텅 비어 보인다. 그럴 때만 박스를 아래로 내려 고르게 한다.
-  //  (세로 영상 기본 배치에서는 차이가 작아 그대로 둔다)
-  if (!isOverlay) {
-    for (let i = 0; i < 4; i++) {
-      const belowEnd = fmt.mode === 'classic' ? badgeCy + 140 : bottom.cy + 90;
-      const emptyBottom = H1 - belowEnd;
-      const diff = emptyBottom - box.y;
-      if (diff <= 240) break;
-      const maxShift = H1 - (box.y + box.h) - 200;
-      const shift = Math.min(diff * 0.5, maxShift);
-      if (shift <= 1) break;
-      box.y = Math.round((box.y + shift) * 100) / 100;
-      const bt = box.y + box.h;
-      const bs = H1 - bt;
-      bottom.cy = Math.round(bt + Math.max(60, Math.min(bs * 0.5, 190)));
-      badgeCy = Math.min(H1 - 150, Math.round(bt + Math.max(90, Math.min(bs * 0.55, 210))));
-    }
-  }
-
+  // 제목 영역은 박스 위치가 정해진 뒤에 계산한다(영상 위에 글자가 겹치지 않게).
   if (!isOverlay) {
     title.inkBottom = Math.max(130, box.y - 32);
     title.maxH = Math.max(90, box.y - 58);
