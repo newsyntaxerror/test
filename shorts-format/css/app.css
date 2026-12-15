@@ -198,6 +198,8 @@ input[type=range]:disabled { opacity: .4; }
 .subhead .text.sm { width: 104px; }
 
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.fit-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.fit-row .lbl { font-size: 11.5px; color: var(--dim); flex: 0 0 auto; }
 .chip {
   border: 1px solid var(--line2); background: rgba(255, 255, 255, .045);
   border-radius: 99px; padding: 6px 11px; font-size: 11.5px; font-weight: 700; color: #dcdce6;

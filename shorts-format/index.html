@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b0b0f">
 <title>숏츠 포맷 — 원본 영상·원본 소리 그대로</title>
-<link rel="stylesheet" href="css/app.css?v=1.0.0">
+<link rel="stylesheet" href="css/app.css?v=1.1.0">
 </head>
 <body>
 <div class="app">
@@ -34,7 +34,7 @@
       <b>영상 올리기</b>
       <span class="dim">아이폰 .mov · .mp4 · .webm · 여기로 끌어다 놓아도 됩니다</span>
     </label>
-    <p class="hint">영상과 소리는 브라우저 안에서만 처리되고 어디에도 올라가지 않아요.</p>
+        <p class="hint">영상과 소리는 브라우저 안에서만 처리되고 어디에도 올라가지 않아요. 기본은 <b>영상이 잘리지 않는 쪽</b>이에요.</p>
   </section>
 
   <!-- 2. 미리보기 -->
@@ -55,6 +55,11 @@
     <div class="row wrap gap8">
       <span class="dim small" id="loopNote">구간 반복 재생 · 배속 <b id="speedNote">1.0x</b> · 음량 <b id="volNote">100%</b></span>
     </div>
+    <div class="fit-row">
+      <span class="lbl">영상 맞춤</span>
+      <div class="chips" id="fitList"></div>
+    </div>
+    <p class="hint" id="fitNote">안 잘림 — 영상 전체가 틀 안에 들어가요.</p>
   </section>
 
   <!-- 3. 구간 자르기 -->
@@ -221,7 +226,7 @@
   </section>
 
   <footer class="foot">
-    <span class="dim small">숏츠 포맷 v1.0 · 서버 없이 브라우저에서만 동작 · 원본 영상은 전송되지 않아요</span>
+    <span class="dim small">숏츠 포맷 v1.1 · 서버 없이 브라우저에서만 동작 · 원본 영상은 전송되지 않아요</span>
   </footer>
 </div>
 
@@ -240,6 +245,6 @@
   <p class="hint" id="diagHint">문제가 생겼을 때 <b>복사</b>를 눌러 이 내용을 그대로 보내주세요. 최근 기록만 남고, 영상은 어디에도 전송되지 않아요.</p>
 </div>
 
-<script type="module" src="js/app.js?v=1.0.0"></script>
+<script type="module" src="js/app.js?v=1.1.0"></script>
 </body>
 </html>

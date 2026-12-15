@@ -1,14 +1,15 @@
 // 숏츠 포맷 — 원본 영상·원본 소리를 유지한 채 숏츠·릴스 틀에 담아 30fps MP4로 저장한다.
 import {
-  W, H, BUILTINS, RATIOS, COLOR_FX, loadUserFormats, saveUserFormat, deleteUserFormat,
-  cloneFormat, STATE_KEY,
-} from './formats.js?v=1.0.0';
-import { loadAssets, drawScene } from './draw.js?v=1.0.0';
-import { decodeMediaFile } from './analyze.js?v=1.0.0';
-import { installDiag, diagLog } from './diag.js?v=1.0.0';
-import { encodeMp4, recordRealtime, webCodecsVideoSupported } from './encode.js?v=1.0.0';
+  W, H, BUILTINS, RATIOS, COLOR_FX, FIT_MODES, DEFAULT_FIT, STATE_VERSION,
+  loadUserFormats, saveUserFormat, deleteUserFormat,
+  cloneFormat, normalizeFormat, STATE_KEY,
+} from './formats.js?v=1.1.0';
+import { loadAssets, drawScene } from './draw.js?v=1.1.0';
+import { decodeMediaFile } from './analyze.js?v=1.1.0';
+import { installDiag, diagLog } from './diag.js?v=1.1.0';
+import { encodeMp4, recordRealtime, webCodecsVideoSupported } from './encode.js?v=1.1.0';
 
-const VERSION = 'v1.0.0';
+const VERSION = 'v1.1.0';
 const BUILD = '2026-12-16';
 const $ = (id) => document.getElementById(id);
 
@@ -69,7 +70,7 @@ function saveState() {
   saveTimer = setTimeout(() => {
     try {
       const { fmt, ...rest } = state;
-      localStorage.setItem(STATE_KEY, JSON.stringify({ ...rest, fmt }));
+      localStorage.setItem(STATE_KEY, JSON.stringify({ ...rest, sv: STATE_VERSION, fmt }));
     } catch (e) { /* 저장 공간 부족은 무시 */ }
   }, 180);
 }
@@ -83,9 +84,28 @@ function loadState() {
     if (saved[k] !== undefined && saved[k] !== null) state[k] = saved[k];
   }
   if (saved.fmt && typeof saved.fmt === 'object') {
-    state.fmt = { ...cloneFormat(BUILTINS[0]), ...saved.fmt };
-    state.fmt.badge = { ...BUILTINS[0].badge, ...(saved.fmt.badge || {}) };
-    state.fmt.border = { ...BUILTINS[0].border, ...(saved.fmt.border || {}) };
+    // 저장된 포맷이 어떤 프리셋에서 출발했는지(saved.fmtId)에 맞춰 기본값을 깔고 덮어쓴다.
+    const declared = BUILTINS.find((b) => b.id === saved.fmtId);
+    const base = declared || BUILTINS[0];
+    state.fmt = { ...cloneFormat(base), ...saved.fmt };
+    state.fmt.badge = { ...(base.badge || {}), ...(saved.fmt.badge || {}) };
+    state.fmt.border = { ...(base.border || {}), ...(saved.fmt.border || {}) };
+    // 예전에 저장된 상태에는 없던 값은 그 포맷의 새 기본값을 따른다.
+    if (saved.fmt.ratioAuto === undefined) state.fmt.ratioAuto = !!base.ratioAuto;
+    if (saved.fmt.fit === undefined) state.fmt.fit = DEFAULT_FIT;
+  }
+
+  // ── v1 → v2 마이그레이션 ──────────────────────────────────
+  // v1은 클래식 쇼츠가 ratioAuto:false(고정 0.94) + 무조건 크롭이어서 영상이 잘렸다.
+  // 예전 상태가 남아 있어도 새 기본(원본 비율 · 안 잘림)이 바로 적용되게 맞춘다.
+  const sv = Number(saved.sv || 1);
+  if (sv < STATE_VERSION) {
+    const b = BUILTINS.find((x) => x.id === state.fmtId);
+    if (b && b.ratioAuto) { state.fmt.ratioAuto = true; state.fmt.ar = b.ar; }
+    if (state.fmt.fit !== 'cover') state.fmt.fit = DEFAULT_FIT;
+    state.fmt = normalizeFormat(state.fmt);
+    diagLog('info', `저장 상태 v${sv} → v${STATE_VERSION}: 영상 안 잘림(원본 비율) 기본값 적용`);
+    saveState();   // 새 기본값을 저장해 두어 다음 방문에도 그대로 적용된다
   }
   state.speed = clampNum(state.speed, 0.75, 2, 1);
   state.volume = clampNum(state.volume, 0, 150, 100);
@@ -241,6 +261,11 @@ function buildStaticLists() {
     syncControls(); saveState(); renderPreview();
   });
 
+  buildChips($('fitList'), FIT_MODES, (it) => (state.fmt.fit || DEFAULT_FIT) === it.id, (it) => {
+    state.fmt.fit = it.id;
+    syncControls(); saveState(); renderPreview();
+  });
+
   buildChips($('speedList'), [0.75, 1, 1.25, 1.5, 2].map((v) => ({ id: String(v), name: `${v}x` })),
     (it) => Math.abs(state.speed - Number(it.id)) < 0.001,
     (it) => { setSpeed(Number(it.id)); });
@@ -338,7 +363,33 @@ function syncControls() {
     b.setAttribute('aria-pressed', String(on));
   }
   for (const b of $('bgSwatches').children) b.setAttribute('aria-pressed', String(String(fmt.bg).toUpperCase() === String(b.dataset.id).toUpperCase()));
+  for (const b of $('fitList').children) b.setAttribute('aria-pressed', String(b.dataset.id === (fmt.fit === 'cover' ? 'cover' : DEFAULT_FIT)));
+  updateFitNote();
   refreshSwatchPressed();
+}
+
+// 영상 맞춤 안내 — 지금 설정에서 영상이 잘리는지/안 잘리는지 한 줄로 알려 준다.
+function updateFitNote() {
+  const el = $('fitNote');
+  if (!el) return;
+  const fmt = state.fmt;
+  const fit = fmt.fit === 'cover' ? 'cover' : DEFAULT_FIT;
+  const asp = videoEl && videoEl.videoWidth ? videoEl.videoWidth / videoEl.videoHeight : 0;
+  const boxAr = fmt.mode === 'full' ? 9 / 16 : (fmt.ratioAuto && asp ? asp : (fmt.ar > 0.05 ? fmt.ar : 0.75));
+  const cropped = !!asp && Math.abs(boxAr - asp) > 0.01;
+  if (fit === 'contain') {
+    el.textContent = !asp
+      ? '안 잘림 — 영상 전체가 틀 안에 들어가요.'
+      : cropped
+        ? '안 잘림 — 영상 전체가 틀 안에 들어가고 남는 자리는 배경색으로 채워져요.'
+        : '안 잘림 — 영상 전체가 틀 안에 들어가요.';
+  } else {
+    el.textContent = !asp
+      ? '꽉 채우기 — 틀을 채우고 넘치는 부분은 잘라요.'
+      : cropped
+        ? '꽉 채우기 — 비율이 달라 영상 가장자리가 잘려요.'
+        : '꽉 채우기 — 틀과 영상 비율이 같아 잘리는 곳은 없어요.';
+  }
 }
 
 function refreshSwatchPressed() {
@@ -548,6 +599,7 @@ async function loadFile(f) {
   $('fileMeta').textContent = `${f.name} · ${fmtTime(duration)} · ${(f.size / 1048576).toFixed(1)}MB`;
   $('stage').classList.add('has-video');
   setupTrimSliders();
+  updateFitNote();
   $('btnRender').disabled = false;
   $('renderMsg').textContent = '구간과 포맷을 고른 뒤 영상 만들기를 눌러 주세요.';
   videoEl.currentTime = state.trimStart;

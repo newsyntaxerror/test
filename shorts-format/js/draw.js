@@ -2,7 +2,7 @@
 //
 // 레이아웃은 언제나 1080×1920 좌표로 계산하고, 저장 해상도에 맞춰 scale만 곱한다.
 // 미리보기(캔버스)와 MP4(30fps 렌더)가 같은 drawScene()을 쓰므로 결과가 같다.
-import { W, H } from './formats.js?v=1.0.0';
+import { W, H, DEFAULT_FIT } from './formats.js?v=1.1.0';
 
 const SANS = 'Pretendard, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif';
 const SERIF = 'Georgia, "Nanum Myeongjo", "Noto Serif KR", "Times New Roman", serif';
@@ -37,38 +37,58 @@ export function getLogoImage(key) {
   return assets.cat;
 }
 
+// 진단·검증용 — 마지막으로 그린 레이아웃(박스 좌표). 화면에는 영향이 없다.
+export let lastLayout = null;
+
 const fontOf = (fmt, size, weight = 800) =>
   `${weight} ${Math.round(size)}px ${fmt && fmt.serif ? SERIF : SANS}`;
 
 // ── 레이아웃 ────────────────────────────────────────────────
 // videoBox: 비율(ar)·폭(%)·세로 위치(%)·최대 높이(%)로 계산한다.
+//
+// 중요 — 원본 비율(ratioAuto)일 때는 박스 자체가 영상 비율과 같아야 한다.
+//  · 폭으로 먼저 잡고 높이를 구한 뒤, 높이 상한(maxHeightPct)에 걸리면
+//    높이를 상한에 맞추고 **폭을 비율에 맞춰 함께 줄인다**(예전엔 반올림 때문에
+//    박스 비율이 영상과 틀어져 1px 크롭·여백이 생겼다).
+//  · 반올림은 영상이 박스 밖으로 나가는 쪽(크롭)이 아니라 안쪽으로만 일어나게
+//    floor로 처리해, 박스가 영상보다 조금 작아지는 일이 없다.
 export function computeLayout(fmt, aspect) {
   const W1 = W, H1 = H;
+  const fit = fmt.fit === 'cover' ? 'cover' : DEFAULT_FIT;
   let box;
   if (fmt.mode === 'full') {
     box = { x: 0, y: 0, w: W1, h: H1 };
   } else {
-    const ar = (fmt.ratioAuto && aspect > 0.05) ? aspect : (fmt.ar > 0.05 ? fmt.ar : 0.75);
+    const auto = !!(fmt.ratioAuto && aspect > 0.05);
+    const ar = auto ? aspect : (fmt.ar > 0.05 ? fmt.ar : 0.75);
     const wPct = Math.max(20, Math.min(100, fmt.widthPct == null ? 87 : fmt.widthPct));
-    let w = Math.round((W1 * wPct) / 100);
-    let h = Math.round(w / ar);
-    const maxH = Math.round((H1 * Math.max(10, Math.min(100, fmt.maxHeightPct == null ? 70 : fmt.maxHeightPct))) / 100);
-    if (h > maxH) { h = maxH; w = Math.round(h * ar); }
+    const maxH = Math.max(120, Math.min(H1, Math.round((H1 * Math.max(10, Math.min(100, fmt.maxHeightPct == null ? 70 : fmt.maxHeightPct))) / 100)));
+    let w = Math.min(W1, (W1 * wPct) / 100);
+    let h = w / ar;
+    if (h > maxH) { h = maxH; w = h * ar; }
+    // 1/100px 단위로 다듬는다(미리보기·저장본이 같은 값으로 그려지도록).
+    //  · 안 잘림이면 살짝 아래로(floor), 꽉 채우기면 살짝 위로(ceil) — 어느 쪽이든 크롭 없음.
+    const r = fit === 'cover' ? Math.ceil : Math.floor;
+    w = Math.min(W1, r(w * 100) / 100);
+    h = r(h * 100) / 100;
+    // 안 잘림에서 박스가 영상보다 살짝 좁아지면(0.01px) 여백만 생기고 크롭은 없다.
     const pos = Math.max(0, Math.min(100, fmt.posPct == null ? 25 : fmt.posPct));
-    const y = Math.round((H1 - h) * (pos / 100));
-    box = { x: Math.round((W1 - w) / 2), y, w, h };
+    const y = Math.round((H1 - h) * (pos / 100) * 100) / 100;
+    box = { x: Math.round((W1 - w) / 2 * 100) / 100, y, w, h };
   }
 
   const radius = Math.max(0, Math.min(120, fmt.radius || 0));
   const isOverlay = fmt.mode === 'full';
 
   // 제목 영역 — 위쪽 여백(클래식·카드) 또는 화면 위 오버레이(풀스크린)
+  //  · 영상 위에 글자를 얹으면 가장자리가 가려져 “잘린 것처럼” 보이므로,
+  //    영상이 있는 틀(클래식·카드·홈스냅)에서는 언제나 영상 위쪽 여백에만 그린다.
   const title = isOverlay
     ? { inkBottom: 344, maxW: W1 - 96, maxH: 290, gap: 10, overlay: 'top' }
     : {
-      inkBottom: Math.max(150, box.y - 36),
+      inkBottom: 0,   // 박스 위치가 정해진 뒤에 채운다
       maxW: Math.min(Math.round(W1 * 0.92), Math.max(box.w, 700)),
-      maxH: Math.max(110, box.y - 64),
+      maxH: 0,
       gap: 8,
       overlay: null,
     };
@@ -84,8 +104,34 @@ export function computeLayout(fmt, aspect) {
       size: 52,
     };
 
-  const badgeCy = Math.min(H1 - 96, Math.round(belowTop + Math.max(70, Math.min(belowSpace * 0.55, 150))));
-  return { box, radius, title, bottom, badgeCy, isOverlay };
+  let badgeCy = Math.min(H1 - 150, Math.round(belowTop + Math.max(90, Math.min(belowSpace * 0.55, 210))));
+
+  // 위아래 균형 — 가로 영상처럼 틀 위아래로 빈 공간이 크게 남으면, 영상+배지가
+  // 화면 위쪽에 몰려 아래가 텅 비어 보인다. 그럴 때만 박스를 아래로 내려 고르게 한다.
+  //  (세로 영상 기본 배치에서는 차이가 작아 그대로 둔다)
+  if (!isOverlay) {
+    for (let i = 0; i < 4; i++) {
+      const belowEnd = fmt.mode === 'classic' ? badgeCy + 140 : bottom.cy + 90;
+      const emptyBottom = H1 - belowEnd;
+      const diff = emptyBottom - box.y;
+      if (diff <= 240) break;
+      const maxShift = H1 - (box.y + box.h) - 200;
+      const shift = Math.min(diff * 0.5, maxShift);
+      if (shift <= 1) break;
+      box.y = Math.round((box.y + shift) * 100) / 100;
+      const bt = box.y + box.h;
+      const bs = H1 - bt;
+      bottom.cy = Math.round(bt + Math.max(60, Math.min(bs * 0.5, 190)));
+      badgeCy = Math.min(H1 - 150, Math.round(bt + Math.max(90, Math.min(bs * 0.55, 210))));
+    }
+  }
+
+  if (!isOverlay) {
+    title.inkBottom = Math.max(130, box.y - 32);
+    title.maxH = Math.max(90, box.y - 58);
+  }
+
+  return { box, radius, title, bottom, badgeCy, isOverlay, fit };
 }
 
 // ── 작은 도구들 ─────────────────────────────────────────────
@@ -192,21 +238,34 @@ function bgIsDark(hex) {
   return (0.2126 * r + 0.7152 * g + 0.0722 * b) < 128;
 }
 
-function drawVideoCover(c, el, box, radius, fitY, colorFx) {
+// 영상 그리기 —
+//  · fit='contain'(기본): 원본 전체를 잘림 없이 박스 안에 맞춘다.
+//  · fit='cover': 박스를 꽉 채우고 넘치는 부분만 잘라 낸다(사용자가 고를 때만).
+function drawVideo(c, el, box, radius, fitY, colorFx, fit) {
   c.save();
   if (radius) { roundRect(c, box.x, box.y, box.w, box.h, radius); c.clip(); }
   else { c.beginPath(); c.rect(box.x, box.y, box.w, box.h); c.clip(); }
 
   if (el && (el.videoWidth || el.videoHeight)) {
     const vw = el.videoWidth, vh = el.videoHeight;
-    const ar = box.w / box.h;
-    let sw = vw, sh = vw / ar;
-    if (sh > vh) { sh = vh; sw = vh * ar; }
-    const sx = Math.max(0, Math.min(vw - sw, (vw - sw) / 2));
-    const maxSy = Math.max(0, vh - sh);
-    const sy = maxSy * Math.max(0, Math.min(1, fitY));
-    c.drawImage(el, sx, sy, sw, sh, box.x, box.y, box.w, box.h);
-    applyColorFx(c, el, box, sx, sy, sw, sh, colorFx);
+    if (fit === 'cover') {
+      const ar = box.w / box.h;
+      let sw = vw, sh = vw / ar;
+      if (sh > vh) { sh = vh; sw = vh * ar; }
+      const sx = Math.max(0, Math.min(vw - sw, (vw - sw) / 2));
+      const maxSy = Math.max(0, vh - sh);
+      const sy = maxSy * Math.max(0, Math.min(1, fitY));
+      c.drawImage(el, sx, sy, sw, sh, box.x, box.y, box.w, box.h);
+      applyColorFx(c, el, box, { x: sx, y: sy, w: sw, h: sh }, colorFx);
+    } else {
+      // 안 잘림 — 원본 좌상단(0,0)부터 전체(vw×vh)를 그대로 그린다. 1px도 버리지 않는다.
+      const k = Math.min(box.w / vw, box.h / vh);
+      const dw = vw * k, dh = vh * k;
+      const dx = box.x + (box.w - dw) / 2;
+      const dy = box.y + (box.h - dh) / 2;
+      c.drawImage(el, 0, 0, vw, vh, dx, dy, dw, dh);
+      applyColorFx(c, el, { x: dx, y: dy, w: dw, h: dh }, { x: 0, y: 0, w: vw, h: vh }, colorFx);
+    }
   } else {
     // 영상이 없을 때는 빈 자리만 은은하게 보여 준다(안내 문구는 화면 쪽에서)
     const g = c.createLinearGradient(box.x, box.y, box.x + box.w, box.y + box.h);
@@ -217,43 +276,43 @@ function drawVideoCover(c, el, box, radius, fitY, colorFx) {
 }
 
 // 색감 프리셋 — 합성 모드만 써서 아이폰 사파리에서도 가볍다
-function applyColorFx(c, el, box, sx, sy, sw, sh, mode) {
+function applyColorFx(c, el, dest, src, mode) {
   if (!mode || mode === 'none') return;
   c.save();
   if (mode === 'mono') {
     c.globalCompositeOperation = 'saturation';
     c.fillStyle = 'hsl(0, 0%, 50%)';
-    c.fillRect(box.x, box.y, box.w, box.h);
+    c.fillRect(dest.x, dest.y, dest.w, dest.h);
   } else if (mode === 'vivid') {
     c.globalCompositeOperation = 'overlay';
     c.globalAlpha = 0.42;
-    c.drawImage(el, sx, sy, sw, sh, box.x, box.y, box.w, box.h);
+    c.drawImage(el, src.x, src.y, src.w, src.h, dest.x, dest.y, dest.w, dest.h);
     c.globalCompositeOperation = 'lighter';
     c.globalAlpha = 0.03;
     c.fillStyle = '#ffffff';
-    c.fillRect(box.x, box.y, box.w, box.h);
+    c.fillRect(dest.x, dest.y, dest.w, dest.h);
   } else if (mode === 'warm') {
     c.globalCompositeOperation = 'soft-light';
     c.globalAlpha = 0.55;
     c.fillStyle = '#ff9a4d';
-    c.fillRect(box.x, box.y, box.w, box.h);
+    c.fillRect(dest.x, dest.y, dest.w, dest.h);
     c.globalCompositeOperation = 'multiply';
     c.globalAlpha = 0.10;
     c.fillStyle = '#ffe0c2';
-    c.fillRect(box.x, box.y, box.w, box.h);
+    c.fillRect(dest.x, dest.y, dest.w, dest.h);
   } else if (mode === 'film') {
     c.globalCompositeOperation = 'multiply';
     c.globalAlpha = 0.14;
     c.fillStyle = '#f6e8d2';
-    c.fillRect(box.x, box.y, box.w, box.h);
+    c.fillRect(dest.x, dest.y, dest.w, dest.h);
     c.globalCompositeOperation = 'soft-light';
     c.globalAlpha = 0.38;
     c.fillStyle = '#6b4a2e';
-    c.fillRect(box.x, box.y, box.w, box.h);
+    c.fillRect(dest.x, dest.y, dest.w, dest.h);
     c.globalCompositeOperation = 'overlay';
     c.globalAlpha = 0.18;
     c.fillStyle = '#ffd6aa';
-    c.fillRect(box.x, box.y, box.w, box.h);
+    c.fillRect(dest.x, dest.y, dest.w, dest.h);
   }
   c.restore();
 }
@@ -309,6 +368,7 @@ function drawBadge(c, fmt, lay, text) {
 export function drawScene(c, S) {
   const fmt = S.fmt;
   const lay = computeLayout(fmt, S.aspect);
+  lastLayout = lay;
   const sc = S.scale || 1;
   const dark = bgIsDark(fmt.bg);
 
@@ -328,7 +388,7 @@ export function drawScene(c, S) {
   }
 
   // 영상
-  drawVideoCover(c, S.video, lay.box, lay.radius, S.fitY == null ? 0.42 : S.fitY, S.colorFx);
+  drawVideo(c, S.video, lay.box, lay.radius, S.fitY == null ? 0.42 : S.fitY, S.colorFx, lay.fit);
 
   // 테두리(홈스냅) · 클래식의 얇은 프레임 라인
   const bd = fmt.border || {};

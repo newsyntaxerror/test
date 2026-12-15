@@ -23,20 +23,31 @@ export const COLOR_FX = [
   { id: 'mono', name: '흑백' },
 ];
 
+// 영상 맞춤(fit) 기본값 — 어떤 영상이 들어와도 잘리지 않는 'contain'.
+// fit: 'contain' = 영상 전체가 틀 안에 들어간다(안 잘림)
+// fit: 'cover'   = 틀을 꽉 채우고 넘치는 부분은 잘라 낸다(크롭, 사용자가 고를 때만)
+export const FIT_MODES = [
+  { id: 'contain', name: '안 잘림 (전체 맞추기)' },
+  { id: 'cover', name: '꽉 채우기 (크롭)' },
+];
+export const DEFAULT_FIT = 'contain';
+
 export const BUILTINS = [
   {
     id: 'classic',
     builtin: true,
     name: '클래식 쇼츠',
-    hint: '검정 9:16 · 중앙 영상 · 상단 후킹 2줄 · 하단 배지',
+    hint: '검정 9:16 · 영상 안 잘림 · 상단 후킹 2줄 · 하단 배지',
     mode: 'classic',
     bg: '#000000',
     accent: '#FF2A85',
     titleColor: '#FFFFFF',
     bottomColor: '#FFFFFF',
-    ar: 0.94,
+    ar: 0.94,          // 영상이 없을 때만 쓰는 기본 비율(영상이 있으면 원본 비율)
+    ratioAuto: true,   // 원본 비율 — 영상이 잘리지 않는다
+    fit: DEFAULT_FIT,
     widthPct: 87,
-    posPct: 24.5,
+    posPct: 28,
     maxHeightPct: 62,
     radius: 0,
     border: { show: true, color: 'rgba(255,255,255,.10)', width: 2 },
@@ -49,13 +60,14 @@ export const BUILTINS = [
     id: 'full',
     builtin: true,
     name: '풀스크린 릴스',
-    hint: '9:16 꽉 채움 · 위아래 그림자 자막',
+    hint: '9:16 틀 · 영상 안 잘림 · 위아래 그림자 자막',
     mode: 'full',
     bg: '#000000',
     accent: '#00F5D4',
     titleColor: '#FFFFFF',
     bottomColor: '#FFFFFF',
     ar: 9 / 16,
+    fit: DEFAULT_FIT,
     widthPct: 100,
     posPct: 0,
     maxHeightPct: 100,
@@ -77,6 +89,7 @@ export const BUILTINS = [
     titleColor: '#111111',
     bottomColor: '#5B564E',
     ar: 4 / 5,
+    fit: DEFAULT_FIT,
     widthPct: 80,
     posPct: 26,
     maxHeightPct: 56,
@@ -98,6 +111,7 @@ export const BUILTINS = [
     titleColor: '#FFFFFF',
     bottomColor: 'rgba(255,255,255,.72)',
     ar: 1,
+    fit: DEFAULT_FIT,
     widthPct: 80,
     posPct: 27,
     maxHeightPct: 52,
@@ -112,13 +126,15 @@ export const BUILTINS = [
     id: 'snap',
     builtin: true,
     name: '감성 홈스냅',
-    hint: '크림 여백 · 얇은 테두리 · 세리프 캡션',
+    hint: '크림 여백 · 영상 안 잘림 · 얇은 테두리 · 세리프 캡션',
     mode: 'snap',
     bg: '#F4EFE6',
     accent: '#A67C52',
     titleColor: '#3B322A',
     bottomColor: '#6B6055',
-    ar: 4 / 5,
+    ar: 4 / 5,         // 영상이 없을 때만 쓰는 기본 비율
+    ratioAuto: true,   // 원본 비율 — 영상이 잘리지 않는다
+    fit: DEFAULT_FIT,
     widthPct: 76,
     posPct: 30,
     maxHeightPct: 54,
@@ -133,13 +149,23 @@ export const BUILTINS = [
 
 export const STORE_KEY = 'shorts-format.formats.v1';
 export const STATE_KEY = 'shorts-format.state.v1';
+// 저장 상태 버전 — v2에서 '영상 안 잘림(contain)'이 기본이 됐다.
+export const STATE_VERSION = 2;
+
+// 저장된 포맷(내 포맷·이전 상태)을 지금 기본값에 맞춰 다듬는다.
+//  · fit이 없던 시절 저장본 → 'contain'(안 잘림)
+export function normalizeFormat(f) {
+  const out = cloneFormat(f);
+  if (out.fit !== 'cover') out.fit = DEFAULT_FIT;
+  return out;
+}
 
 export function loadUserFormats() {
   try {
     const raw = localStorage.getItem(STORE_KEY);
     if (!raw) return [];
     const arr = JSON.parse(raw);
-    return Array.isArray(arr) ? arr.filter((f) => f && f.id && f.name && !f.builtin) : [];
+    return Array.isArray(arr) ? arr.filter((f) => f && f.id && f.name && !f.builtin).map(normalizeFormat) : [];
   } catch (e) { return []; }
 }
 

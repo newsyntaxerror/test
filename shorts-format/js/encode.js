@@ -3,7 +3,7 @@
 // 반영) AAC로 넣고, AAC 인코더가 없거나 청크를 하나도 못 내보내는 환경(아이폰 구버전)은
 // MediaRecorder(오디오 전용)로 녹음해 그 AAC 프레임을 합친다(하이브리드).
 // WebCodecs 자체가 없는 브라우저는 실시간 MediaRecorder 녹화로 내려간다.
-import { Muxer, ArrayBufferTarget } from './mp4-muxer.js?v=1.0.0';
+import { Muxer, ArrayBufferTarget } from './mp4-muxer.js?v=1.1.0';
 import {
   audioRecorderSupported,
   pickAudioRecorderMime,
@@ -11,8 +11,8 @@ import {
   measureAudioStart,
   demuxAudioMp4,
   isWebKit,
-} from './audio-mp4.js?v=1.0.0';
-import { diagLog } from './diag.js?v=1.0.0';
+} from './audio-mp4.js?v=1.1.0';
+import { diagLog } from './diag.js?v=1.1.0';
 
 export const FPS = 30;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
