@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b0f">
+<title>숏츠 포맷 — 원본 영상·원본 소리 그대로</title>
+<link rel="stylesheet" href="css/app.css?v=1.0.0">
+</head>
+<body>
+<div class="app">
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">🎬</span>
+      <div>
+        <h1>숏츠 포맷</h1>
+        <p class="tagline">원본 영상 · 원본 소리 그대로, 숏츠·릴스 틀에 담기</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button id="btnDiag" class="ghost icon wide" type="button" aria-label="진단 로그">진단<i id="diagBadge" class="dgbadge" hidden></i></button>
+    </div>
+  </header>
+
+  <!-- 1. 원본 영상 -->
+  <section class="card" id="cardUpload">
+    <div class="card-head">
+      <h2><span class="step">1</span> 원본 영상</h2>
+      <span class="dim" id="fileMeta">아직 없음</span>
+    </div>
+    <label id="dropZone" class="drop" for="fileVideo">
+      <input id="fileVideo" type="file" accept="video/*,.mov,.mp4,.m4v,.webm" hidden>
+      <b>영상 올리기</b>
+      <span class="dim">아이폰 .mov · .mp4 · .webm · 여기로 끌어다 놓아도 됩니다</span>
+    </label>
+    <p class="hint">영상과 소리는 브라우저 안에서만 처리되고 어디에도 올라가지 않아요.</p>
+  </section>
+
+  <!-- 2. 미리보기 -->
+  <section class="card" id="cardPreview">
+    <div class="card-head">
+      <h2><span class="step">2</span> 미리보기</h2>
+      <span class="dim" id="fmtLabel">클래식 쇼츠</span>
+    </div>
+    <div class="stage" id="stage">
+      <canvas id="preview" width="540" height="960" aria-label="미리보기"></canvas>
+      <div class="stage-empty" id="stageEmpty">영상을 올리면 여기에 틀이 보여요</div>
+    </div>
+    <div class="player">
+      <button id="btnPlay" class="round" type="button" aria-label="재생">▶</button>
+      <div class="bar"><i id="playBar"></i></div>
+      <span class="mono dim" id="previewTime">0:00.0 / 0:00.0</span>
+    </div>
+    <div class="row wrap gap8">
+      <span class="dim small" id="loopNote">구간 반복 재생 · 배속 <b id="speedNote">1.0x</b> · 음량 <b id="volNote">100%</b></span>
+    </div>
+  </section>
+
+  <!-- 3. 구간 자르기 -->
+  <section class="card" id="cardTrim">
+    <div class="card-head">
+      <h2><span class="step">3</span> 구간 자르기</h2>
+      <span class="dim" id="trimLen">길이 0.0초</span>
+    </div>
+    <div class="trim">
+      <label class="trim-row">
+        <span>시작</span>
+        <input id="trimStart" type="range" min="0" max="100" step="0.05" value="0" disabled>
+        <b class="mono" id="trimStartLbl">0:00.0</b>
+      </label>
+      <label class="trim-row">
+        <span>끝</span>
+        <input id="trimEnd" type="range" min="0" max="100" step="0.05" value="100" disabled>
+        <b class="mono" id="trimEndLbl">0:00.0</b>
+      </label>
+    </div>
+    <div class="row gap8 wrap">
+      <button id="trimPickStart" class="ghost sm" type="button" disabled>재생 위치를 시작으로</button>
+      <button id="trimPickEnd" class="ghost sm" type="button" disabled>재생 위치를 끝으로</button>
+      <button id="trimFull" class="ghost sm" type="button" disabled>전체 구간</button>
+    </div>
+    <p class="hint">자른 구간만 미리보기에서 반복 재생되고, 저장 영상도 그 구간만 나옵니다.</p>
+  </section>
+
+  <!-- 4. 포맷 -->
+  <section class="card" id="cardFormat">
+    <div class="card-head">
+      <h2><span class="step">4</span> 숏츠·릴스 포맷</h2>
+      <span class="dim" id="fmtHint">9:16 · 중앙 영상</span>
+    </div>
+    <div class="presets" id="presetList"></div>
+
+    <div class="subhead">
+      <b>내 포맷</b>
+      <div class="row gap6">
+        <input id="fmtName" class="text sm" type="text" placeholder="포맷 이름" maxlength="20">
+        <button id="btnSaveFmt" class="primary sm" type="button">현재 설정 저장</button>
+      </div>
+    </div>
+    <div class="chips" id="myFormats"></div>
+
+    <details class="fold" id="customFold" open>
+      <summary>직접 설정 — 비율 · 크기 · 위치 · 배경 · 모서리</summary>
+      <div class="fold-body">
+        <div class="field">
+          <span class="lbl">영상 비율</span>
+          <div class="chips" id="ratioList"></div>
+        </div>
+        <label class="field">
+          <span class="lbl">영상 크기 <b id="vidWidthVal">87%</b></span>
+          <input id="vidWidth" type="range" min="30" max="100" step="1" value="87">
+        </label>
+        <label class="field">
+          <span class="lbl">상하 위치 <b id="vidPosVal">24%</b></span>
+          <input id="vidPos" type="range" min="0" max="100" step="1" value="24">
+        </label>
+        <div class="field">
+          <span class="lbl">배경색</span>
+          <div class="row gap8 wrap">
+            <input id="bgColor" type="color" value="#000000">
+            <div class="chips" id="bgSwatches"></div>
+          </div>
+        </div>
+        <label class="field">
+          <span class="lbl">둥근 모서리 <b id="radiusVal">0</b></span>
+          <input id="radius" type="range" min="0" max="80" step="1" value="0">
+        </label>
+        <div class="field">
+          <span class="lbl">테두리</span>
+          <div class="row gap8 wrap">
+            <label class="check"><input id="borderOn" type="checkbox"> 얇은 테두리</label>
+            <input id="borderColor" type="color" value="#ffffff">
+          </div>
+        </div>
+      </div>
+    </details>
+  </section>
+
+  <!-- 5. 글자 -->
+  <section class="card" id="cardText">
+    <div class="card-head"><h2><span class="step">5</span> 글자</h2><span class="dim">*별표* 감싸면 강조색</span></div>
+
+    <div class="field">
+      <span class="lbl">후킹 1줄</span>
+      <input id="title1" class="text" type="text" placeholder="예: 오늘 *첫 걸음*" maxlength="40">
+      <div class="row gap8 wrap mt6">
+        <div class="chips" id="swTitle1"></div>
+        <input id="title1Color" type="color" value="#ffffff" aria-label="1줄 색">
+        <input id="title1Size" type="range" min="60" max="180" step="5" value="100" aria-label="1줄 크기">
+        <b class="mono small" id="title1SizeVal">100%</b>
+      </div>
+    </div>
+
+    <div class="field">
+      <span class="lbl">후킹 2줄</span>
+      <input id="title2" class="text" type="text" placeholder="예: 6개월 아기의 *옹알이*" maxlength="40">
+      <div class="row gap8 wrap mt6">
+        <div class="chips" id="swTitle2"></div>
+        <input id="title2Color" type="color" value="#ffffff" aria-label="2줄 색">
+        <input id="title2Size" type="range" min="60" max="180" step="5" value="100" aria-label="2줄 크기">
+        <b class="mono small" id="title2SizeVal">100%</b>
+      </div>
+    </div>
+
+    <div class="field">
+      <span class="lbl">하단 문구 <span class="dim small" id="bottomKind">(배지)</span></span>
+      <input id="bottomText" class="text" type="text" placeholder="다인이네" maxlength="30">
+      <div class="row gap8 wrap mt6">
+        <div class="chips" id="swBottom"></div>
+        <input id="bottomColor" type="color" value="#ffffff" aria-label="하단 색">
+        <input id="bottomSize" type="range" min="60" max="180" step="5" value="100" aria-label="하단 크기">
+        <b class="mono small" id="bottomSizeVal">100%</b>
+      </div>
+    </div>
+
+    <div class="field" id="badgeField">
+      <span class="lbl">하단 배지</span>
+      <div class="row gap8 wrap">
+        <label class="check"><input id="badgeOn" type="checkbox" checked> 배지 보이기</label>
+        <select id="badgeLogo" class="text sm">
+          <option value="cat">치즈냥이</option>
+          <option value="dog">검은 강아지</option>
+          <option value="none">아이콘 없이</option>
+        </select>
+      </div>
+    </div>
+  </section>
+
+  <!-- 6. 영상 설정 -->
+  <section class="card" id="cardVideo">
+    <div class="card-head"><h2><span class="step">6</span> 소리 · 배속 · 색감</h2><span class="dim">원본 소리 100% 유지가 기본</span></div>
+
+    <label class="field">
+      <span class="lbl">배속 <b id="speedVal">1.00x</b></span>
+      <input id="speed" type="range" min="0.75" max="2" step="0.05" value="1">
+      <div class="chips mt6" id="speedList"></div>
+    </label>
+
+    <label class="field">
+      <span class="lbl">음량 <b id="volVal">100%</b></span>
+      <input id="volume" type="range" min="0" max="150" step="5" value="100">
+      <label class="check mt6"><input id="mute" type="checkbox"> 음소거</label>
+    </label>
+
+    <div class="field">
+      <span class="lbl">색감</span>
+      <div class="chips" id="colorList"></div>
+    </div>
+  </section>
+
+  <!-- 7. 저장 -->
+  <section class="card" id="cardExport">
+    <div class="card-head"><h2><span class="step">7</span> 저장</h2><span class="dim" id="exportMeta">720×1280 · 30fps</span></div>
+    <div class="chips" id="resList"></div>
+    <button id="btnRender" class="primary block" type="button" disabled>영상 만들기</button>
+    <div class="progress" id="progWrap" hidden><i id="prog"></i></div>
+    <p class="msg" id="renderMsg">영상을 올리고 구간을 고른 뒤 눌러 주세요.</p>
+    <div class="outlist" id="outList"></div>
+    <p class="hint" id="saveHint" hidden>아이폰은 <b>사진첩에 저장</b>을 누르면 공유 시트가 열려요. <b>비디오 저장</b>을 고르면 사진첩에 들어갑니다.</p>
+  </section>
+
+  <footer class="foot">
+    <span class="dim small">숏츠 포맷 v1.0 · 서버 없이 브라우저에서만 동작 · 원본 영상은 전송되지 않아요</span>
+  </footer>
+</div>
+
+<!-- 진단 로그 -->
+<div id="diagPanel" class="diag" hidden>
+  <div class="diag-head">
+    <b>진단</b>
+    <span id="diagMeta" class="dim"></span>
+    <div class="row gap6">
+      <button id="diagCopy" class="ghost sm" type="button">복사</button>
+      <button id="diagClear" class="ghost sm" type="button">지우기</button>
+      <button id="diagClose" class="ghost sm" type="button" aria-label="닫기">✕</button>
+    </div>
+  </div>
+  <pre id="diagList" class="diag-list"></pre>
+  <p class="hint" id="diagHint">문제가 생겼을 때 <b>복사</b>를 눌러 이 내용을 그대로 보내주세요. 최근 기록만 남고, 영상은 어디에도 전송되지 않아요.</p>
+</div>
+
+<script type="module" src="js/app.js?v=1.0.0"></script>
+</body>
+</html>
