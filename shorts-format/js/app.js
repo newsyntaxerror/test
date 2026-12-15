@@ -927,7 +927,10 @@ function bind() {
 
   $('btnSaveFmt').addEventListener('click', () => {
     const name = ($('fmtName').value || '').trim() || `${state.fmt.name} 사본`;
-    const saved = saveUserFormat(state.fmt, name);
+    // 배지 켜기/끄기·아이콘 선택도 포맷에 함께 저장한다
+    const toSave = cloneFormat(state.fmt);
+    toSave.badge = { ...(toSave.badge || {}), show: !!state.badgeOn, logo: state.badgeLogo };
+    const saved = saveUserFormat(toSave, name);
     state.fmtId = saved.id;
     state.fmt = cloneFormat(saved);
     $('fmtName').value = '';
