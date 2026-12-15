@@ -285,7 +285,7 @@ function syncControls() {
   $('fmtLabel').textContent = fmt.name;
   $('fmtHint').textContent = fmt.hint || '';
   $('bottomKind').textContent = fmt.mode === 'classic' ? '(배지)' : '(캡션)';
-  $('badgeField').style.opacity = fmt.mode === 'classic' ? '1' : '.45';
+  $('badgeField').hidden = fmt.mode !== 'classic';   // 배지(아이콘+문구)는 클래식 쇼츠에서만 쓴다
 
   $('title1').value = state.title1;
   $('title2').value = state.title2;
@@ -744,7 +744,12 @@ async function renderVideo() {
   try {
     let abuf = null;
     if (!state.mute && state.volume > 0) {
-      abuf = await renderSourceAudio(start, end, speed, state.volume);
+      try {
+        abuf = await renderSourceAudio(start, end, speed, state.volume);
+      } catch (e) {
+        diagLog('warn', '저장용 소리를 만들지 못했어요 → 무음으로 계속', e && e.message);
+        abuf = null;
+      }
       if (abuf) diagLog('info', `저장용 소리: ${abuf.duration.toFixed(2)}초 · ${abuf.sampleRate}Hz · 게인 ${state.volume}%`);
       else diagLog('warn', '저장용 소리를 만들지 못해 무음으로 저장합니다');
     } else {
