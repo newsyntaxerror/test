@@ -1,9 +1,9 @@
 {
-  "latest": "v24-android-1.0",
-  "apk": "urikkiri-v24.apk",
-  "url": "https://newsyntaxerror.github.io/test/download/urikkiri-v24.apk",
-  "urlApp": "https://github.com/newsyntaxerror/test/raw/gh-pages/download/urikkiri-v24.apk",
-  "size": 820357,
-  "updated": "2026-12-01",
-  "notes": "v24: 이동 중 3초 전송·부드러운 핀 이동·속력 배지, 서비스워커 즉시 반영"
+  "latest": "v25-android-1.0",
+  "apk": "urikkiri-v25.apk",
+  "url": "https://newsyntaxerror.github.io/test/download/urikkiri-v25.apk",
+  "urlApp": "https://github.com/newsyntaxerror/test/raw/gh-pages/download/urikkiri-v25.apk",
+  "size": 824413,
+  "updated": "2026-12-16",
+  "notes": "v25: 백그라운드에서 위치 전송이 멈추던 문제 수정 — 30초 강제 하트비트(40초 넘게 새 전송이 없으면 마지막 좌표 재전송)·부팅/앱 업데이트 후 자동 재시작"
 }
