@@ -18,6 +18,7 @@ import android.location.LocationManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.util.Log
@@ -30,6 +31,9 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * 화면이 꺼지거나 앱이 백그라운드에 있어도 위치를 계속 보내 주는 포그라운드 서비스.
@@ -42,6 +46,16 @@ import java.util.concurrent.Executors
  *  · 체류(5분 이상 같은 자리) 판정을 네이티브에서도 해서 p_stay_since 를 보냅니다.
  *  · 전송에 성공하면 Realtime REST broadcast 로 "새 위치 있음" 신호(sig-{내id})만 쏩니다.
  *    (좌표는 신호에 담지 않습니다 — v21부터 지켜온 규칙 그대로)
+ *
+ * v25 — 16시간 멈춤 버그 수정
+ *  · (원인) 위치 콜백(onLocationChanged)이 올 때만 전송해서, 실내·절전(Doze)·콜백 누락 시
+ *    전송이 영영 끊겼습니다. 폰은 움직이는데 친구 화면에는 새벽 이후 위치가 그대로 남았습니다.
+ *  · (수정) 30초마다 도는 강제 하트비트(ScheduledExecutorService)를 넣었습니다.
+ *    마지막 전송 시도(lastPostAt)가 40초 넘게 지났고 마지막 좌표가 있으면, 그 좌표로
+ *    friend_publish(배터리 포함)를 다시 보내고 알림 시각을 갱신합니다.
+ *    하트비트는 새 위치가 아니므로 friend_log_point(동선 기록)는 남기지 않습니다.
+ *  · 위치 요청이 풀렸으면(권한·제공자 예외) 하트비트가 다시 겁니다. 재등록이 실패해도
+ *    listening 상태가 어긋나지 않게 정리했고, 전송이 밀릴 때 큐가 무한히 쌓이지 않게 막았습니다.
  */
 class LocationForegroundService : Service() {
 
@@ -58,6 +72,12 @@ class LocationForegroundService : Service() {
         private const val MAX_POST_MS = 5000L       // 이동 중 최대 전송 간격
         private const val SLOW_AFTER_MS = 180000L   // 3분 넘게 안 움직이면 위치 요청을 느리게
 
+        /* v25 — 콜백이 끊겨도 전송이 멈추지 않게 하는 강제 하트비트 */
+        private const val BEAT_TICK_MS = 30_000L    // 30초마다 점검
+        private const val BEAT_GAP_MS = 40_000L     // 마지막 전송 시도 후 40초 넘으면 재전송
+        private const val SPEED_FRESH_MS = 30_000L  // 좌표가 이보다 오래됐으면 속도는 '모름'
+        private const val MAX_PENDING_POSTS = 4     // 전송이 밀려도 큐가 무한히 쌓이지 않게
+
         @Volatile
         var isRunning = false
 
@@ -70,6 +90,7 @@ class LocationForegroundService : Service() {
                     ctx.startService(i)
                 }
             } catch (e: Exception) {
+                // Android 12+ 백그라운드 시작 제한 등 — 앱이 죽지 않게 여기서 막습니다.
                 Log.w(TAG, "서비스 시작 실패", e)
             }
         }
@@ -85,6 +106,9 @@ class LocationForegroundService : Service() {
     private lateinit var prefs: SharedPreferences
     private lateinit var lm: LocationManager
     private val exec = Executors.newSingleThreadExecutor()
+    private var beat: ScheduledExecutorService? = null
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
+    private val pendingPosts = AtomicInteger(0)
     private var listening = false
     private var slowMode = false
 
@@ -93,6 +117,7 @@ class LocationForegroundService : Service() {
     private var lastFixAt = 0L
     private var lastLat = Double.NaN
     private var lastLng = Double.NaN
+    private var lastAcc: Double? = null
     private var smoothKmh = 0.0
     private var moveFixes = 0
     private var staySince: String? = null
@@ -147,7 +172,11 @@ class LocationForegroundService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        begin()
+        try {
+            begin()
+        } catch (e: Exception) {
+            Log.w(TAG, "위치 수집 시작 실패", e)
+        }
         return START_STICKY
     }
 
@@ -156,7 +185,16 @@ class LocationForegroundService : Service() {
     override fun onDestroy() {
         isRunning = false
         try {
-            if (listening) lm.removeUpdates(listener)
+            beat?.shutdownNow()
+        } catch (e: Exception) {
+        }
+        beat = null
+        try {
+            mainHandler.removeCallbacksAndMessages(null)
+        } catch (e: Exception) {
+        }
+        try {
+            lm.removeUpdates(listener)
         } catch (e: Exception) {
         }
         listening = false
@@ -177,50 +215,121 @@ class LocationForegroundService : Service() {
     private fun requestIntervalMs(): Long = if (slowMode) 10000L else 2000L
 
     private fun begin() {
-        if (listening) return
-        requestUpdates()
-        pushKnownLocation()
+        if (!listening) {
+            requestUpdates()
+            pushKnownLocation()
+        }
+        startBeat()
     }
 
-    /** 현재 모드(빠름/느림)에 맞춰 위치 요청을 다시 겁니다. */
+    private fun startBeat() {
+        if (beat != null) return
+        try {
+            val s = Executors.newSingleThreadScheduledExecutor()
+            beat = s
+            // 스케줄러는 깨우기만 하고, 실제 점검은 서비스 메인 스레드에서 합니다(상태 경합 방지).
+            s.scheduleWithFixedDelay({
+                try {
+                    mainHandler.post { heartbeatTick() }
+                } catch (e: Exception) {
+                    Log.w(TAG, "하트비트 예약 실패", e)
+                }
+            }, BEAT_TICK_MS, BEAT_TICK_MS, TimeUnit.MILLISECONDS)
+        } catch (e: Exception) {
+            Log.w(TAG, "하트비트 스케줄러 시작 실패", e)
+        }
+    }
+
+    /**
+     * 30초마다 도는 강제 하트비트.
+     * 위치 콜백이 끊겨도 마지막 좌표로 계속 전송해 '새벽 이후 멈춤'을 막습니다.
+     * (새 위치가 아니므로 friend_log_point 는 남기지 않습니다)
+     */
+    private fun heartbeatTick() {
+        if (!isRunning) return
+        try {
+            if (prefs.getString("uid", "").isNullOrEmpty() || prefs.getString("secret", "").isNullOrEmpty()) return
+            if (!hasFineLocation()) return
+
+            // 위치 요청이 풀렸으면 다시 겁니다(제공자 재시작·권한 예외 뒤 복구).
+            if (!listening) requestUpdates()
+
+            val now = System.currentTimeMillis()
+            if (lastLat.isNaN() || lastLng.isNaN()) {
+                // 아직 좌표가 한 번도 안 들어왔습니다 — 마지막 알려진 위치로 한 번 시도.
+                pushKnownLocation()
+                return
+            }
+            if (lastPostAt > 0 && now - lastPostAt < BEAT_GAP_MS) return
+
+            lastPostAt = now
+            val batt = batteryState()
+            val fresh = lastFixAt > 0 && now - lastFixAt < SPEED_FRESH_MS
+            val body = publishBody(
+                lastLat, lastLng, lastAcc, batt,
+                if (fresh) smoothKmh else 0.0,
+                staySince
+            )
+            val at = now
+            enqueue(Runnable {
+                val ok = rpc("friend_publish", body)
+                if (ok) {
+                    updateNotification(clock(at) + " 위치 전송됨(마지막 위치)")
+                    signalIfDue(at)
+                } else {
+                    updateNotification("전송하지 못했어요 — 인터넷·로그인을 확인해 주세요")
+                }
+            })
+        } catch (e: Exception) {
+            Log.w(TAG, "하트비트 점검 실패", e)
+        }
+    }
+
+    /** 현재 모드(빠름/느림)에 맞춰 위치 요청을 다시 겁니다. 실패해도 listening 은 실제 상태를 따릅니다. */
     private fun requestUpdates() {
         try {
-            if (listening) lm.removeUpdates(listener)
+            lm.removeUpdates(listener)
         } catch (e: Exception) {
         }
         listening = false
         val every = requestIntervalMs()
-        var ok = false
-        try {
-            if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, every, 0f, listener, Looper.getMainLooper())
-                ok = true
-            }
-        } catch (e: SecurityException) {
-            Log.w(TAG, "GPS 권한 거부", e)
-        } catch (e: Exception) {
-        }
-        try {
-            if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
-                lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, every * 2, 5f, listener, Looper.getMainLooper())
-                ok = true
-            }
-        } catch (e: Exception) {
-        }
-        if (!ok) {
-            try {
-                lm.requestLocationUpdates(LocationManager.PASSIVE_PROVIDER, every, 0f, listener, Looper.getMainLooper())
-                ok = true
-            } catch (e: Exception) {
-            }
-        }
+        var ok = register(LocationManager.GPS_PROVIDER, every, 0f)
+        ok = register(LocationManager.NETWORK_PROVIDER, every * 2, 5f) || ok
+        if (!ok) ok = register(LocationManager.PASSIVE_PROVIDER, every, 0f)
         listening = ok
+        if (!ok) Log.w(TAG, "위치 요청을 걸지 못했습니다 — 하트비트로 마지막 좌표를 계속 보냅니다")
+    }
+
+    private fun register(provider: String, minTime: Long, minDistance: Float): Boolean {
+        val enabled = try {
+            lm.isProviderEnabled(provider)
+        } catch (e: Exception) {
+            false
+        }
+        if (!enabled) return false
+        return try {
+            lm.requestLocationUpdates(provider, minTime, minDistance, listener, Looper.getMainLooper())
+            true
+        } catch (e: SecurityException) {
+            Log.w(TAG, "$provider 권한 거부", e)
+            false
+        } catch (e: Exception) {
+            Log.w(TAG, "$provider 등록 실패", e)
+            false
+        }
     }
 
     private fun setSlowMode(slow: Boolean) {
         if (slowMode == slow) return
+        if (!isRunning) return
         slowMode = slow
-        requestUpdates()
+        try {
+            requestUpdates()
+        } catch (e: Exception) {
+            // 재등록이 실패해도 서비스는 계속 살아 있게 두고, 하트비트가 다시 시도합니다.
+            Log.w(TAG, "위치 요청 재등록 실패", e)
+            listening = false
+        }
     }
 
     private fun pushKnownLocation() {
@@ -312,47 +421,84 @@ class LocationForegroundService : Service() {
         lastPostAt = now
 
         val acc: Double? = if (loc.hasAccuracy()) loc.accuracy.toDouble() else null
+        lastAcc = acc
         val batt = batteryState()
-
-        val body = JSONObject()
-        body.put("p_user", prefs.getString("uid", ""))
-        body.put("p_secret", prefs.getString("secret", ""))
-        body.put("p_lat", lat)
-        body.put("p_lng", lng)
-        body.put("p_accuracy", acc ?: JSONObject.NULL)
-        body.put("p_battery", batt.first ?: JSONObject.NULL)
-        body.put("p_charging", batt.second)
-        body.put("p_speed_kmh", if (smoothKmh > 0) smoothKmh else JSONObject.NULL)
-        body.put("p_stay_since", staySince ?: JSONObject.NULL)
+        val body = publishBody(lat, lng, acc, batt, smoothKmh, staySince)
 
         val histDue = now - lastHistAt > 60_000L
         if (histDue) lastHistAt = now
+        val hist: JSONObject? = if (histDue) {
+            JSONObject()
+                .put("p_user", prefs.getString("uid", ""))
+                .put("p_secret", prefs.getString("secret", ""))
+                .put("p_lat", lat)
+                .put("p_lng", lng)
+                .put("p_accuracy", acc ?: JSONObject.NULL)
+                .put("p_speed_kmh", if (smoothKmh > 0) smoothKmh else JSONObject.NULL)
+                .put("p_stay_since", staySince ?: JSONObject.NULL)
+                .put("p_recorded_at", isoTime(now))
+        } else null
 
-        exec.execute {
+        enqueue(Runnable {
             val ok = rpc("friend_publish", body)
             if (ok) {
                 updateNotification(clock(now) + " 위치 전송됨" + speedText() + accuracyText(acc))
                 /* 친구 앱이 즉시 새 위치를 받아가도록 '신호'만 쏩니다(좌표 없음) */
-                if (now - lastSignalAt > 2500) {
-                    lastSignalAt = now
-                    signal("sig-" + prefs.getString("uid", ""))
-                }
+                signalIfDue(now)
             } else {
                 updateNotification("전송하지 못했어요 — 인터넷·로그인을 확인해 주세요")
             }
-            if (ok && histDue) {
-                val h = JSONObject()
-                h.put("p_user", prefs.getString("uid", ""))
-                h.put("p_secret", prefs.getString("secret", ""))
-                h.put("p_lat", lat)
-                h.put("p_lng", lng)
-                h.put("p_accuracy", acc ?: JSONObject.NULL)
-                h.put("p_speed_kmh", if (smoothKmh > 0) smoothKmh else JSONObject.NULL)
-                h.put("p_stay_since", staySince ?: JSONObject.NULL)
-                h.put("p_recorded_at", isoTime(now))
-                rpc("friend_log_point", h)
-            }
+            if (ok && hist != null) rpc("friend_log_point", hist)
+        })
+    }
+
+    /** friend_publish 본문 — 실시간 전송과 하트비트가 같은 형식을 씁니다. */
+    private fun publishBody(
+        lat: Double,
+        lng: Double,
+        acc: Double?,
+        batt: Pair<Int?, Boolean>,
+        speedKmh: Double,
+        stay: String?
+    ): JSONObject = JSONObject()
+        .put("p_user", prefs.getString("uid", ""))
+        .put("p_secret", prefs.getString("secret", ""))
+        .put("p_lat", lat)
+        .put("p_lng", lng)
+        .put("p_accuracy", acc ?: JSONObject.NULL)
+        .put("p_battery", batt.first ?: JSONObject.NULL)
+        .put("p_charging", batt.second)
+        .put("p_speed_kmh", if (speedKmh > 0) speedKmh else JSONObject.NULL)
+        .put("p_stay_since", stay ?: JSONObject.NULL)
+
+    /** 전송 작업을 한 줄로 세워 실행합니다. 밀린 작업이 무한히 쌓이지 않게 상한을 둡니다. */
+    private fun enqueue(task: Runnable) {
+        val n = pendingPosts.incrementAndGet()
+        if (n > MAX_PENDING_POSTS) {
+            pendingPosts.decrementAndGet()
+            Log.w(TAG, "전송 대기 ${n}건 — 이번 전송은 건너뜁니다")
+            return
         }
+        try {
+            exec.execute {
+                try {
+                    task.run()
+                } catch (e: Exception) {
+                    Log.w(TAG, "전송 작업 실패", e)
+                } finally {
+                    pendingPosts.decrementAndGet()
+                }
+            }
+        } catch (e: Exception) {
+            pendingPosts.decrementAndGet()
+            Log.w(TAG, "전송 작업 등록 실패", e)
+        }
+    }
+
+    private fun signalIfDue(now: Long) {
+        if (now - lastSignalAt <= 2500) return
+        lastSignalAt = now
+        signal("sig-" + prefs.getString("uid", ""))
     }
 
     /* ── 서버 전송 ── */

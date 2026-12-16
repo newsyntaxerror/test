@@ -58,5 +58,5 @@ class Bridge(private val activity: MainActivity) {
     fun isSharing(): Boolean = LocationForegroundService.isRunning
 
     @JavascriptInterface
-    fun appVersion(): String = "v24-android-1.0"
+    fun appVersion(): String = "v25-android-1.0"
 }

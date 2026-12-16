@@ -1,4 +1,4 @@
-# 우리끼리 안드로이드 앱 (v23-android-1.0)
+# 우리끼리 안드로이드 앱 (v25-android-1.0)
 
 테스트 서버 웹앱(`https://newsyntaxerror.github.io/test/`)을 WebView 로 띄우고,
 **화면이 꺼지거나 앱을 닫아도 위치를 계속 보내는 백그라운드 실시간 위치공유**를 붙인 안드로이드 껍데기 앱입니다.
@@ -26,10 +26,22 @@
 1. 앱 설치 → 실행 → 로그인
 2. 위치 권한 **허용** → 이어서 **'항상 허용'** 선택 (화면 꺼짐 상태 공유에 필요)
 3. 알림 권한 허용 (상단 고정 알림 `우리끼리 · 실시간 위치 공유 중`)
-4. 앱에서 자동 갱신이 켜져 있으면 홈으로 나가거나 화면을 꺼도 위치가 10~20초 간격으로 전송됨
+4. 앱에서 자동 갱신이 켜져 있으면 홈으로 나가거나 화면을 꺼도 위치가 3~20초 간격으로 전송됨
 5. 알림의 `공유 끄기` 또는 앱에서 자동 갱신 OFF 로 중지
 
 ## 권한
 
 `INTERNET`, `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `ACCESS_BACKGROUND_LOCATION`,
-`FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION`, `POST_NOTIFICATIONS`, `WAKE_LOCK`
+`FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION`, `POST_NOTIFICATIONS`, `WAKE_LOCK`,
+`RECEIVE_BOOT_COMPLETED`
+
+## v25 — 위치 전송이 16시간 멈추던 문제 수정
+
+- **원인**: 위치 콜백(`onLocationChanged`)이 와야만 전송해서, 실내·절전(Doze)·콜백 누락 시 전송이 영영 끊겼습니다.
+- **강제 하트비트**: `LocationForegroundService` 에 30초마다 도는 `ScheduledExecutorService` 를 넣어,
+  마지막 전송 시도에서 **40초**가 지났고 마지막 좌표가 있으면 그 좌표로 `friend_publish`(배터리 포함)를 다시 보냅니다.
+  하트비트는 새 위치가 아니므로 `friend_log_point`(동선)는 남기지 않습니다.
+- **자동 재시작**: `BootReceiver` 가 `BOOT_COMPLETED` · `MY_PACKAGE_REPLACED` 에서, 마지막 상태가 '공유 중'이고
+  위치 권한이 있으면 서비스를 다시 띄웁니다(Android 12+ 백그라운드 시작 제한은 try/catch 로 조용히 넘김).
+- **복구력**: 위치 요청 등록이 실패해도 `listening` 상태를 실제와 맞추고 하트비트가 다시 겁니다.
+  전송이 밀릴 때 작업 큐가 무한히 쌓이지 않도록 상한(4건)을 두었습니다.

@@ -11,8 +11,8 @@ android {
         applicationId = "com.urikkiri.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "v24-android-1.0"
+        versionCode = 3
+        versionName = "v25-android-1.0"
     }
 
     buildTypes {
