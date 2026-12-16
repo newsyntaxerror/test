@@ -4917,7 +4917,8 @@
 
   async function loadHistoryAll() {
     try {
-      const since = new Date(Date.now() - HISTORY_LOAD_MS).toISOString();
+      /* 시작할 때는 가볍게 하루치만 받는다. 7일치는 동선 화면을 열 때 loadHistoryWeek 이 받아 온다. */
+      const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
       const [friendRows, groupRows] = await Promise.all([
         API.rpc('friends_history_since', Object.assign(selfArgs(), { p_since: since })).catch(() => []),
         state.groups.size
