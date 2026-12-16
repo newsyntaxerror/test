@@ -3,7 +3,7 @@
   "apk": "urikkiri-v25.apk",
   "url": "https://newsyntaxerror.github.io/test/download/urikkiri-v25.apk",
   "urlApp": "https://github.com/newsyntaxerror/test/raw/gh-pages/download/urikkiri-v25.apk",
-  "size": 824413,
-  "updated": "2026-12-16",
-  "notes": "v25: 백그라운드에서 위치 전송이 멈추던 문제 수정 — 30초 강제 하트비트(40초 넘게 새 전송이 없으면 마지막 좌표 재전송)·부팅/앱 업데이트 후 자동 재시작"
+  "size": 828897,
+  "updated": "2026-12-17",
+  "notes": "v25 최종: 백그라운드 위치 전송이 멈추던 문제 수정(30초 강제 하트비트 40초)·부팅/앱 업데이트 후 자동 재시작·앱이 뒤에 있어도 새 채팅·📍 콕 헤드업 알림(urikkiri_alert)"
 }
