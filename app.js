@@ -23,18 +23,18 @@
   const STALE_MS = 10 * 60 * 1000;                          // 10분 넘게 갱신 없으면 '12분 전 위치'
   const SLEEP_MS = 30 * 60 * 1000;                          // 30분 넘게 갱신 없으면 '😴 취침 중'
   const PALETTE = ['#0fb9a3', '#f59e0b', '#6366f1', '#ec4899', '#8b5cf6', '#0ea5e9', '#ef4444', '#14b8a6'];
-  const APP_VERSION = 'v26e';
+  const APP_VERSION = 'v26f';
 
   /* ── 안드로이드 앱(APK) 버전 ──
      앱 안(WebView)에서만 window.AndroidBridge.appVersion() 이 있습니다.
      최신 버전은 download/version.json 을 먼저 보고(값이 있으면 그걸 사용),
      못 읽으면 아래 LATEST_APK_VERSION 상수를 씁니다. */
-  const LATEST_APK_VERSION = 'v24-android-1.0';
+  const LATEST_APK_VERSION = 'v25-android-1.0';
   const APK_VERSION_JSON = './download/version.json';
   const APK_LATEST = {
     version: LATEST_APK_VERSION,
-    url: 'https://newsyntaxerror.github.io/test/download/urikkiri-v24.apk',
-    urlApp: 'https://github.com/newsyntaxerror/test/raw/gh-pages/download/urikkiri-v24.apk',
+    url: 'https://newsyntaxerror.github.io/test/download/urikkiri-v25.apk',
+    urlApp: 'https://github.com/newsyntaxerror/test/raw/gh-pages/download/urikkiri-v25.apk',
   };
 
   /* ── 지도 스타일 — 벡터 지도(OpenFreeMap + MapLibre GL) ──
@@ -217,7 +217,11 @@
   const STAY_LONG_SAMPLE_MS = 5 * 60 * 1000;  // 오래 머물 때(10분 이후) 기록 간격
   const STAY_GAP_MAX_MS = 30 * 60 * 1000;     // 기록 사이가 이보다 벌어지면 다른 체류로 본다
   const MOVE_KMH = 2;                   // 이 속도 이상이면 '이동 중'
-  const HISTORY_MAX = 240;
+  /* v26f: 동선 히스토리를 최소 7일 보관한다(날짜별로 골라 보기). */
+  const HISTORY_DAYS = 7;
+  const HISTORY_LOAD_MS = HISTORY_DAYS * 24 * 60 * 60 * 1000;
+  const HISTORY_MAX = 3000;          // 메모리에 두는 최대 점 수(7일)
+  const HISTORY_LS_MAX = 600;        // 내 기기(localStorage)에 남기는 점 수 — 매 발행마다 저장하므로 작게
 
   /* ── v24 실시간 이동 ──
      · 이동 중에는 3초마다 위치를 보내고, 정지 중에는 20초 하트비트만 보낸다.
@@ -236,7 +240,7 @@
   const TWEEN_MAX_MS = 1500;            // 최대 시간(멀리 뛰었을 때도 이 이상 끌지 않는다)
   const SPEED_EMA = 0.45;               // 속도 평활 계수(작을수록 부드럽고 둔함)
   const SPEED_MAX_KMH = 160;            // 표시 상한(튀는 값 방지)
-  const HISTORY_MAX_MS = 6 * 60 * 60 * 1000;
+  const HISTORY_MAX_MS = HISTORY_LOAD_MS + 60 * 60 * 1000;   // 7일 + 여유 1시간
 
   const ME_KEY = 'urikkiri.me.v1';
   const histKey = (uid) => 'urikkiri.hist.' + uid;
@@ -442,6 +446,21 @@
   function isAsleep(m) {
     if (!m || !m.updated_at) return false;
     return Date.now() - new Date(m.updated_at).getTime() > SLEEP_MS;
+  }
+
+  /* ── v26f: 위치 요청(📍)이 필요한 사람 ──
+     10분 넘게 갱신이 없는 친구('N분 전 위치'·'😴 취침 중')에게만 요청 버튼을 보여 준다.
+     위치를 숨긴 사람·나 자신·방금 요청한 사람은 빼고, 같은 사람에게 1분에 한 번만 보낸다. */
+  const LOC_REQ_COOL_MS = 60 * 1000;
+
+  function needsLocationRequest(m, isMe) {
+    if (!m || isMe || m.hidden) return false;
+    return isStale(m);
+  }
+
+  function locReqCooling(id) {
+    const at = Number(state.reqLocAt[id] || 0);
+    return !!at && Date.now() - at < LOC_REQ_COOL_MS;
   }
 
   /* v26c: 갱신 표기는 단정하지 않고 사실만 — '오프라인' 대신 '12분 전 위치'.
@@ -782,8 +801,10 @@
     'appVerApk', 'apkVerNow', 'apkVerState', 'apkVerUpdate',
     'apkUp', 'apkUpGo', 'apkUpText', 'apkUpCopy', 'apkUpClose',
     'notice', 'noticeIco', 'noticeTitle', 'noticeText', 'noticeClose', 'pokeLayer',
+    'chatBanner', 'cbAvatar', 'cbTitle', 'cbText', 'cbClose',
     'routeView', 'rvBack', 'rvClose', 'rvWho', 'rvMeta', 'rvTlToggle', 'rvTlLabel',
-    'rvTimeline', 'rvTlCount', 'rvTlHide', 'rvTlList',
+    'rvDays', 'rvTimeline', 'rvTlCount', 'rvTlHide', 'rvTlFilter', 'rvTlList',
+    'mLocReqBlock', 'mLocReq', 'mLocReqNote',
     'mBatt', 'mBattModes', 'mBattManual', 'mBattRange', 'mBattVal', 'mBattCharging',
     'mAcct', 'mAcctId', 'mAcctHint', 'mAcctCreate', 'mAcctSwitch', 'mAcctLogout',
     'addModal', 'addForm', 'inputCode', 'btnSendReq', 'myCodeBig', 'btnCopyCode', 'btnCopyLink',
@@ -827,6 +848,15 @@
     routeModel: null,      // 현재 그린 동선 모델(핀·타임라인)
     routeSig: '',          // 다시 그릴 필요가 있는지 비교용
     routeTlOpen: false,    // 상세 타임라인 열림 여부
+    routeDay: '',          // v26f: 보고 있는 날짜(YYYY-MM-DD) — '' 이면 최근 날짜
+    routeDays: [],         // v26f: 기록이 있는 날짜 목록
+    routeStaysOnly: false, // v26f: 타임라인 '머문 곳만' 필터
+    histLoadedAt: new Map(), // v26f: user_id → 마지막으로 7일 기록을 받아온 시각
+    reqLocAt: {},          // v26f: 위치 요청을 보낸 시각(user_id → ms)
+    bannerTimer: null,     // v26f: 상단 배너 자동 닫힘 타이머
+    bannerOpen: null,      // v26f: 상단 배너를 눌렀을 때 할 일
+    bannerKey: '',         // v26f: 같은 알림 중복 방지
+    bannerAt: 0,
     liveRoutes: new Map(),
     history: new Map(),
     joined: false,
@@ -2053,6 +2083,80 @@
     browserNotify(o.title, o.text, o.tag);
   }
 
+  /* ── v26f: 카톡식 상단 채팅 알림 배너 ──────────────────────────
+     새 메시지·위치 요청을 화면 맨 위에서 슬라이드로 내려 보여 준다.
+     · 내가 보낸 메시지와 지금 열려 있는 그 채팅방은 부르는 쪽에서 걸러 낸다.
+     · 눌렀을 때 할 일(open)을 함께 넘기고, 4.5초 뒤 스스로 닫힌다. */
+  const BANNER_MS = 4500;
+
+  function showChatBanner(o) {
+    if (!el.chatBanner || !o) return;
+    const key = o.tag || '';
+    if (key && state.bannerKey === key && Date.now() - state.bannerAt < 6000) return;
+    el.cbAvatar.textContent = o.ico || '💬';
+    el.cbTitle.textContent = o.title || '새 소식';
+    el.cbText.textContent = o.text || '';
+    state.bannerOpen = o.open || null;
+    state.bannerKey = key;
+    state.bannerAt = Date.now();
+    el.chatBanner.hidden = false;
+    el.chatBanner.classList.remove('is-in');
+    void el.chatBanner.offsetWidth;
+    el.chatBanner.classList.add('is-in');
+    clearTimeout(state.bannerTimer);
+    state.bannerTimer = setTimeout(hideChatBanner, BANNER_MS);
+  }
+
+  function hideChatBanner() {
+    if (!el.chatBanner) return;
+    el.chatBanner.classList.remove('is-in');
+    el.chatBanner.hidden = true;
+    state.bannerOpen = null;
+  }
+
+  /* 새 메시지용 배너(소리·진동·브라우저 알림까지 한 번에) */
+  function notifyMessage(o) {
+    if (!o || !o.id || isMuted(o.id)) return;
+    showChatBanner(o);
+    beep(660);
+    buzz(90);
+    browserNotify(o.title, o.text, o.tag);
+  }
+
+  /* 실시간 신호에는 본문이 없어서, 받은 뒤 마지막 메시지를 확인해 배너를 띄운다. */
+  async function bannerFromFriend(friendId) {
+    if (!state.me || !friendId) return;
+    const f = state.friends.get(friendId);
+    if (!f) return;
+    if (state.chatWith === friendId && !el.chatPanel.hidden) return;
+    const list = await loadMessages(friendId, { full: false });
+    const last = list[list.length - 1];
+    if (!last || last.sender_id === state.me.user_id) return;
+    notifyMessage({
+      id: friendId, ico: '💬',
+      title: f.nickname + ' 님의 새 메시지',
+      text: last.body || '새 메시지가 도착했어요',
+      tag: 'msg-' + friendId + ':' + String(last.body || '').slice(0, 40),
+      open: () => { if (!el.memberModal.hidden) closeModal(); openChat(friendId); },
+    });
+  }
+
+  async function bannerFromGroup(gid) {
+    if (!state.me || !gid) return;
+    if (state.chatWith === gid && !el.chatPanel.hidden) return;
+    const g = state.groups.get(gid);
+    const list = await loadMessages(gid, { full: true });
+    const last = list[list.length - 1];
+    if (!last || last.sender_id === state.me.user_id) return;
+    notifyMessage({
+      id: gid, ico: '👥',
+      title: (g ? g.name : '그룹') + ' 새 메시지',
+      text: nickOf(last.sender_id) + ': ' + (last.body || ''),
+      tag: 'grp-' + gid + ':' + String(last.body || '').slice(0, 40),
+      open: () => { if (!el.memberModal.hidden) closeModal(); openGroupChat(gid); },
+    });
+  }
+
   function refreshNotifState() {
     const perm = (typeof Notification === 'undefined') ? 'unsupported' : Notification.permission;
     state.notifPerm = perm;
@@ -2100,11 +2204,11 @@
       const unread = Number(f.unread || 0);
 
       if (unread > old.unread && !chatOpen) {
-        notifyNew({
+        notifyMessage({
           id: f.user_id, ico: '💬',
           title: f.nickname + ' 님의 새 메시지',
           text: f.last_message || '새 메시지가 도착했어요',
-          tag: 'msg-' + f.user_id,
+          tag: 'msg-' + f.user_id + ':' + String(f.last_message || '').slice(0, 40),
           open: () => { if (!el.memberModal.hidden) closeModal(); openChat(f.user_id); },
         });
       }
@@ -2147,11 +2251,11 @@
         const chatOpen = state.chatWith === g.id && !el.chatPanel.hidden;
         if (unread > old && !chatOpen) {
           const lm = g.last_message || {};
-          notifyNew({
+          notifyMessage({
             id: g.id, ico: '👥',
             title: g.name + ' 그룹 새 메시지',
             text: lm.body ? nickOf(lm.sender_id) + ': ' + lm.body : '새 메시지가 도착했어요',
-            tag: 'grp-' + g.id,
+            tag: 'grp-' + g.id + ':' + String(lm.body || '').slice(0, 40),
             open: () => { if (!el.memberModal.hidden) closeModal(); openGroupChat(g.id); },
           });
         }
@@ -2313,6 +2417,11 @@
       fresh.forEach((p) => {
         state.pokeIds.add(String(p.id));
         ids.push(Number(p.id));
+        if (p.emoji === '📍') {
+          /* v26f: '📍' 는 위치 요청 — 배너를 띄우고 바로 위치를 한 번 보낸다 */
+          handleLocationRequest(p);
+          return;
+        }
         flyPoke(p.emoji || '👋', 5);
         beep(620);
         buzz(60);
@@ -2456,9 +2565,12 @@
     const batt = batteryText(p);
     const act = activityText(p);
     const unread = !isMe ? Number(p.unread || 0) : 0;
-    const cls = ['member-card', isMe ? 'is-me' : '', state.selected === p.user_id ? 'is-selected' : ''].filter(Boolean).join(' ');
+    /* v26f: 오래 갱신이 없는 친구에게 '📍 위치 요청' 버튼 */
+    const canReq = needsLocationRequest(p, isMe) && !locReqCooling(p.user_id);
+    const cls = ['member-card', isMe ? 'is-me' : '', state.selected === p.user_id ? 'is-selected' : '', canReq ? 'has-req' : ''].filter(Boolean).join(' ');
 
-    return '<button class="' + cls + '" type="button" data-id="' + esc(p.user_id) + '">'
+    /* 카드 안에 '위치 요청' 버튼을 두려면 버튼 중첩을 피해야 해서 div + role=button 으로 그립니다. */
+    return '<div class="' + cls + '" role="button" tabindex="0" data-id="' + esc(p.user_id) + '" aria-label="' + esc(p.nickname) + ' 상세 보기">'
       + '<span class="' + avatarClass('mc-avatar', p) + onlineCls(p) + '" style="' + avatarStyleOf(p) + '">'
       + esc(initialOf(p.nickname)) + '<span class="mc-emoji">' + esc(p.emoji || '🙂') + '</span>'
       + onlineBadge(p)
@@ -2474,7 +2586,11 @@
       + (p.hidden ? '위치 숨김 중' : (isMe ? (p.lat ? '위치 공유 중' : '위치 대기') : (p.lat ? freshnessText(p, false) : '위치 없음')))
       + '</span>'
       + (batt ? '<span>' + esc(batt) + '</span>' : '')
-      + '</span></span></button>';
+      + '</span></span>'
+      + (canReq
+        ? '<button class="mc-req" type="button" data-req-loc="' + esc(p.user_id) + '" aria-label="' + esc(p.nickname) + ' 님에게 위치 요청" title="위치 요청"><span aria-hidden="true">📍</span><b>위치 요청</b></button>'
+        : '')
+      + '</div>';
   }
 
   function renderList() {
@@ -3210,6 +3326,85 @@
     syncLiveRoutes();
   }
 
+  /* ── v26f: 날짜별 히스토리 ─────────────────────────────────────
+     기록을 7일치 모아 두고, 보는 사람이 날짜 칩(오늘·어제·12/14…)으로 골라 본다. */
+  function dayKeyOf(t) {
+    const d = new Date(Number(t) || 0);
+    const p = (n) => (n < 10 ? '0' : '') + n;
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+  }
+
+  function dayChipLabel(key) {
+    if (!key) return '';
+    const today = dayKeyOf(Date.now());
+    const yesterday = dayKeyOf(Date.now() - 24 * 3600 * 1000);
+    if (key === today) return '오늘';
+    if (key === yesterday) return '어제';
+    const parts = String(key).split('-');
+    return Number(parts[1]) + '/' + Number(parts[2]);
+  }
+
+  /* 기록이 있는 날짜 — 동선을 그릴 수 있는(점 2개 이상) 날만, 최신 날짜부터 */
+  function routeDaysOf(pts) {
+    const map = new Map();
+    (pts || []).forEach((p) => {
+      const k = dayKeyOf(p.t);
+      const cur = map.get(k) || { key: k, count: 0, pts: [] };
+      cur.count++;
+      cur.pts.push(p);
+      map.set(k, cur);
+    });
+    return Array.from(map.values()).filter((d) => d.count >= 2).sort((a, b) => (a.key < b.key ? 1 : -1));
+  }
+
+  function routePtsOf(id) {
+    const all = historyFor(id);
+    if (!state.routeDay) return all;
+    return all.filter((p) => dayKeyOf(p.t) === state.routeDay);
+  }
+
+  /* 동선 화면을 열 때 7일치 기록을 서버(friend_history/group_history)에서 한 번 받아 둔다. */
+  async function loadHistoryWeek(person) {
+    if (!person || !state.me) return historyFor(person ? person.user_id : '');
+    const id = person.user_id;
+    const at = Number(state.histLoadedAt.get(id) || 0);
+    if (at && Date.now() - at < 2 * 60 * 1000) return historyFor(id);
+    state.histLoadedAt.set(id, Date.now());
+    const isMe = id === state.me.user_id;
+    const groupOnly = !isMe && !state.friends.has(id) && state.groupPeople.has(id);
+    try {
+      const since = new Date(Date.now() - HISTORY_LOAD_MS).toISOString();
+      let rows;
+      if (groupOnly) {
+        rows = await API.rpc('group_history', Object.assign(selfArgs(), {
+          p_group: state.groupPeople.get(id).groupId,
+          p_since: since,
+        })).then((all) => (Array.isArray(all) ? all.filter((r) => r.user_id === id) : []));
+      } else {
+        rows = await API.rpc('friend_history', Object.assign(selfArgs(), {
+          p_friend: isMe ? '' : id,
+          p_since: since,
+        }));
+      }
+      if (Array.isArray(rows) && rows.length) {
+        const byT = new Map();
+        historyFor(id).forEach((p) => byT.set(Number(p.t), p));
+        rows.forEach((r) => {
+          const t = r && r.recorded_at ? new Date(r.recorded_at).getTime() : NaN;
+          if (!isFinite(t)) return;
+          byT.set(t, {
+            lat: r.lat, lng: r.lng, t,
+            speed: r.speed_kmh, since: r.stay_since,
+          });
+        });
+        setHistory(id, Array.from(byT.values()));
+      }
+    } catch (e) {
+      console.warn('[우리끼리] history week', e);
+    }
+    return historyFor(id);
+  }
+
   /* ── 상세 동선 모델: 핀(출발·체류·현재)과 타임라인 줄을 함께 만든다 ── */
   function routeModel(pts) {
     const segs = buildSegments(pts);
@@ -3442,7 +3637,7 @@
 
   function drawRouteDetail(m, opts = {}) {
     if (!state.map || !m) return null;
-    const pts = historyFor(m.user_id);
+    const pts = routePtsOf(m.user_id);
     const model = routeModel(pts);
     if (state.routeGroup) state.routeGroup.clearLayers();
     if (!model) { state.routeModel = null; return null; }
@@ -3516,24 +3711,28 @@
   }
 
   function routeSigOf(m) {
-    const pts = historyFor(m.user_id);
+    const pts = routePtsOf(m.user_id);
     const last = pts[pts.length - 1];
     // 기록(점)이 늘었을 때만 다시 그린다 — 열어 둔 핀 팝업이 갱신마다 닫히지 않도록
-    return [pts.length, last ? last.t : 0].join('|');
+    return [state.routeDay || '', pts.length, last ? last.t : 0].join('|');
   }
 
   function renderRouteBar(m, model) {
     if (!el.rvWho) return;
     el.rvWho.textContent = m.nickname + ' 님의 이동 동선';
-    const bits = [model.pins.length + '개 지점'];
+    const bits = [];
+    if (state.routeDay) bits.push(dayChipLabel(state.routeDay));
+    bits.push(model.pins.length + '개 지점');
     if (model.stays.length) bits.push('머문 곳 ' + model.stays.length + '곳');
     bits.push('총 ' + distText(model.meters), durText(model.spanMs));
     el.rvMeta.textContent = bits.join(' · ');
     el.rvTlCount.textContent = model.rows.length + '개 구간';
   }
 
+  /* v26f 타임라인: 왼쪽 세로 시간 축(시작 시각 + 선) · 머문 곳은 카드 · 이동은 얇은 한 줄 */
   function routeRowHTML(row, model, color) {
-    const t = hhmm(row.start) + ' ~ ' + hhmm(row.end);
+    const start = hhmm(row.start);
+    const end = hhmm(row.end);
     if (row.kind === 'stay') {
       const pin = model.pins.find((p) => p.key === row.pinKey);
       const place = (pin && pin.place) || (row.seg && row.seg.place) || null;
@@ -3541,29 +3740,96 @@
       const title = place
         ? meta.ico + ' ' + (place.name ? place.name + ' · ' + meta.label : meta.label)
         : '머문 곳' + (pin ? ' ' + pin.num : '');
-      return '<li><button type="button" class="rv-row rv-row--stay" data-row="' + esc(row.key) + '">'
-        + '<span class="rv-row-num" style="--c:' + esc(color) + '">' + (pin ? pin.num : '·') + '</span>'
-        + '<span class="rv-row-body"><b>' + esc(title) + '</b><span>' + esc(t) + ' · ' + esc(durText(row.ms)) + ' 머묾</span></span>'
+      return '<li class="rv-item rv-item--stay"><button type="button" class="rv-row rv-row--stay" data-row="' + esc(row.key) + '" data-kind="stay">'
+        + '<span class="rv-row-time">' + esc(start) + '</span>'
+        + '<span class="rv-axis"><i class="rv-dot" style="--c:' + esc(color) + '">' + (pin ? pin.num : '·') + '</i></span>'
+        + '<span class="rv-row-card"><b>' + esc(title) + '</b>'
+        + '<span>' + esc(start) + ' ~ ' + esc(end) + ' · ' + esc(durText(row.ms)) + ' 머묾</span></span>'
         + '<span class="rv-row-go">핀</span></button></li>';
     }
     const kind = moveKind(row.kmh);
-    return '<li><button type="button" class="rv-row rv-row--move" data-row="' + esc(row.key) + '">'
-      + '<span class="rv-row-ico">' + (kind ? kind.ico : '🚶') + '</span>'
-      + '<span class="rv-row-body"><b>이동 ' + esc(distText(row.meters)) + '</b><span>' + esc(t) + ' · ' + esc(durText(row.ms)) + ' · ' + Math.max(1, Math.round(row.kmh)) + 'km/h</span></span>'
-      + '<span class="rv-row-go">구간</span></button></li>';
+    return '<li class="rv-item rv-item--move"><button type="button" class="rv-row rv-row--move" data-row="' + esc(row.key) + '" data-kind="move">'
+      + '<span class="rv-row-time">' + esc(start) + '</span>'
+      + '<span class="rv-axis"><i class="rv-dot rv-dot--move"></i></span>'
+      + '<span class="rv-row-line"><em>' + (kind ? kind.ico : '🚶') + '</em> ' + esc(distText(row.meters))
+      + ' · ' + esc(durText(row.ms)) + ' · ' + Math.max(1, Math.round(row.kmh)) + 'km/h</span>'
+      + '<span class="rv-row-end">' + esc(end) + '</span></button></li>';
   }
 
   function renderRouteTimeline(model) {
-    if (!el.rvTlList || !model) return;
+    if (!el.rvTlList) return;
     const m = state.routeView ? personById(state.routeView) : null;
     const color = m ? (m.color || colorFor(m.user_id)) : '#0fb9a3';
-    el.rvTlList.innerHTML = model.rows.map((r) => routeRowHTML(r, model, color)).join('')
-      || '<li class="rv-empty">아직 나눌 구간이 없어요.</li>';
-    el.rvTlCount.textContent = model.rows.length + '개 구간';
+    const staysOnly = !!state.routeStaysOnly;
+    if (el.rvTlFilter) {
+      el.rvTlFilter.classList.toggle('is-on', staysOnly);
+      el.rvTlFilter.setAttribute('aria-pressed', String(staysOnly));
+    }
+    el.rvTlList.classList.toggle('is-stays-only', staysOnly);
+    if (!model) {
+      el.rvTlList.innerHTML = '<li class="rv-empty">고른 날에는 아직 나눌 구간이 없어요.</li>';
+      el.rvTlCount.textContent = '0개 구간';
+      return;
+    }
+    /* 남은 잔여 '이동 0m' 줄(같은 자리)은 목록에서 뺀다 */
+    const base = model.rows.filter((r) => r.kind === 'stay' || r.meters >= 20);
+    const rows = staysOnly ? base.filter((r) => r.kind === 'stay') : base;
+    el.rvTlList.innerHTML = rows.map((r) => routeRowHTML(r, model, color)).join('')
+      || '<li class="rv-empty">' + (staysOnly ? '머문 곳(5분 이상)이 없는 날이에요.' : '아직 나눌 구간이 없어요.') + '</li>';
+    el.rvTlCount.textContent = staysOnly ? (model.stays.length + '곳만') : (base.length + '개 구간');
+  }
+
+  function setRouteStaysOnly(on) {
+    state.routeStaysOnly = !!on;
+    if (state.routeModel) renderRouteTimeline(state.routeModel);
+    else renderRouteTimeline(null);
+  }
+
+  /* v26f: 날짜 칩 (오늘 · 어제 · 12/14 …) */
+  function renderRouteDays() {
+    if (!el.rvDays) return;
+    const days = state.routeDays || [];
+    if (!days.length) {
+      el.rvDays.hidden = true;
+      el.rvDays.innerHTML = '';
+      return;
+    }
+    el.rvDays.hidden = false;
+    el.rvDays.innerHTML = days.map((d) => {
+      const on = d.key === state.routeDay;
+      let stays = 0;
+      try { const md = routeModel(d.pts || []); stays = md ? md.stays.length : 0; } catch (e) { stays = 0; }
+      return '<button class="rv-day' + (on ? ' is-on' : '') + '" type="button" role="tab" aria-selected="' + String(on) + '" data-day="' + esc(d.key) + '">'
+        + '<b>' + esc(dayChipLabel(d.key)) + '</b>'
+        + '<em>' + (stays ? '머문 곳 ' + stays : '이동') + '</em></button>';
+    }).join('');
+  }
+
+  function selectRouteDay(key) {
+    if (!state.routeView) return;
+    const m = personById(state.routeView);
+    if (!m) return;
+    state.routeDay = key || '';
+    renderRouteDays();
+    const model = drawRouteDetail(m, { fit: true });
+    state.routeSig = routeSigOf(m);
+    if (!model) {
+      state.routeModel = null;
+      if (el.rvMeta) el.rvMeta.textContent = dayChipLabel(state.routeDay) + ' · 기록이 짧아 동선이 없어요';
+      renderRouteTimeline(null);
+      toast('그날은 이동 기록이 짧아 동선을 그릴 수 없어요', 2400);
+      return;
+    }
+    renderRouteBar(m, model);
+    renderRouteTimeline(model);
   }
 
   function renderRouteBlock(m) {
-    const pts = historyFor(m.user_id);
+    /* v26f: 7일치 기록 중 가장 최근 날의 동선을 요약한다. */
+    const all = historyFor(m.user_id);
+    const days = routeDaysOf(all);
+    const key = days.length ? days[0].key : dayKeyOf(Date.now());
+    const pts = all.filter((p) => dayKeyOf(p.t) === key);
     const model = pts.length >= 2 ? routeModel(pts) : null;
 
     if (!model) {
@@ -3575,8 +3841,9 @@
       return;
     }
 
-    el.mRouteSum.textContent = '최근 ' + durText(model.spanMs) + ' · ' + model.pins.length + '개 지점 · 총 ' + distText(model.meters)
-      + (model.stays.length ? ' · 머문 곳 ' + model.stays.length + '곳' : '');
+    el.mRouteSum.textContent = dayChipLabel(key) + ' · ' + durText(model.spanMs) + ' · ' + model.pins.length + '개 지점 · 총 ' + distText(model.meters)
+      + (model.stays.length ? ' · 머문 곳 ' + model.stays.length + '곳' : '')
+      + (days.length > 1 ? ' · ' + days.length + '일 기록' : '');
     el.mRouteHint.textContent = hhmm(model.startT) + '~' + hhmm(model.endT);
     el.mRouteOpen.disabled = false;
   }
@@ -3588,8 +3855,11 @@
     state.routeModel = null;
     state.routeSig = '';
     state.routeTlOpen = false;
+    state.routeDay = '';
+    state.routeDays = [];
     el.routeView.hidden = true;
     el.rvTimeline.hidden = true;
+    if (el.rvDays) { el.rvDays.hidden = true; el.rvDays.innerHTML = ''; }
     el.app.classList.remove('is-route');
     if (state.routeGroup) state.routeGroup.clearLayers();
     if (state.map) {
@@ -3599,11 +3869,20 @@
     syncLiveRoutes();
   }
 
-  function openRouteView(id) {
+  /* v26f: 동선 화면을 열 때 7일치 기록을 받아 날짜 칩(오늘·어제·12/14…)까지 준비한다. */
+  async function openRouteView(id) {
     const m = personById(id);
     if (!m || !state.map) return;
-    const pts = historyFor(m.user_id);
-    const model = pts.length >= 2 ? routeModel(pts) : null;
+    const opening = m.user_id;
+    await loadHistoryWeek(m);
+    if (!personById(opening)) return;
+
+    const all = historyFor(opening);
+    const days = routeDaysOf(all);
+    state.routeDays = days;
+    state.routeDay = days.length ? days[0].key : dayKeyOf(Date.now());
+
+    const model = routeModel(routePtsOf(opening));
     if (!model) {
       toast('아직 이동 기록이 짧아 동선을 그릴 수 없어요', 2600);
       return;
@@ -3615,8 +3894,8 @@
       state.selected = null;
     }
 
-    state.routeView = m.user_id;
-    state.routeFor = m.user_id;
+    state.routeView = opening;
+    state.routeFor = opening;
     state.routeSig = '';
     state.routeTlOpen = false;
     el.routeView.hidden = false;
@@ -3625,14 +3904,15 @@
     el.rvTlToggle.classList.remove('is-on');
     el.rvTlToggle.setAttribute('aria-expanded', 'false');
 
+    renderRouteDays();
     renderRouteBar(m, model);
     renderRouteTimeline(model);
-    dropLiveRoute(m.user_id);
+    dropLiveRoute(opening);
     renderPins();
     syncLiveRoutes();
 
     setTimeout(() => {
-      if (state.routeView !== m.user_id) return;
+      if (state.routeView !== opening) return;
       state.map.invalidateSize();
       const drawn = drawRouteDetail(m, { fit: true });
       if (drawn) {
@@ -3798,6 +4078,7 @@
     set('speed', esc(speedLong(m)));
     set('stay', stayLong(m));
     set('battery', batteryLongRow(m, isMe));
+    renderLocReq(m, isMe);
   }
 
   async function openMember(id) {
@@ -3814,6 +4095,7 @@
 
     renderRows(m, isMe);
     renderPokeBlock(m, isMe);
+    renderLocReq(m, isMe);
     renderMuteRow(m, false);
 
     el.mChat.setAttribute('data-unread', String(isMe ? 0 : Number(m.unread || 0)));
@@ -3869,6 +4151,65 @@
     ).join('');
   }
 
+  /* v26f: 상세 시트의 '📍 위치 요청' — 10분 넘게 갱신이 없을 때만 보인다 */
+  function renderLocReq(m, isMe) {
+    if (!el.mLocReqBlock) return;
+    const show = needsLocationRequest(m, isMe) && !locReqCooling(m.user_id);
+    el.mLocReqBlock.hidden = !show;
+    if (!show) return;
+    const when = m.updated_at ? freshnessText(m, false) : '위치를 아직 못 받았어요';
+    if (el.mLocReqNote) el.mLocReqNote.textContent = when + ' — 지금 위치를 보내 달라고 콕 찔러요';
+    el.mLocReq.setAttribute('data-to', m.user_id);
+  }
+
+  async function requestLocation(id) {
+    if (!id || !state.me) return;
+    if (locReqCooling(id)) { toast('방금 위치를 요청했어요 — 조금 뒤에 다시 보내 주세요', 2200); return; }
+    state.reqLocAt[id] = Date.now();
+    try {
+      /* 서버 스키마를 바꾸지 않고 기존 콕(poke_send)에 '📍' 를 담아 보낸다. */
+      await API.rpc('poke_send', Object.assign(selfArgs(), { p_to: id, p_emoji: '📍' }));
+      rt.send(pairTopic(id), 'poke', { from: state.me.user_id, emoji: '📍' });
+      flyPoke('📍', 3);
+      beep(620);
+      toast(nickOf(id) + ' 님에게 위치 요청을 보냈어요', 2200);
+    } catch (e) {
+      const raw = String(e.detail || e.message || e);
+      if (/too_fast/.test(raw)) {
+        state.reqLocAt[id] = Date.now();
+        toast('방금 요청했어요 — 조금 뒤에 다시 보내 주세요', 2400);
+      } else {
+        delete state.reqLocAt[id];
+        if (/not_allowed|not_friends/.test(raw)) toast('친구이거나 같은 그룹일 때만 위치를 요청할 수 있어요', 2600);
+        else toast('위치 요청을 보내지 못했어요 — ' + errText(e), 2800);
+      }
+    } finally {
+      renderList();
+      if (modalUser === id) {
+        const m = personById(id);
+        if (m) renderLocReq(m, false);
+      }
+    }
+  }
+
+  /* v26f: 위치 요청을 받았을 때 — 상단 배너를 띄우고, 보고 있고 자동 갱신이 켜 있으면 바로 한 번 보낸다. */
+  function handleLocationRequest(p) {
+    const who = p.nickname || '친구';
+    showChatBanner({
+      ico: '📍',
+      title: who + ' 님이 위치 업데이트를 요청했어요!',
+      text: '지금 위치를 보내면 바로 보여요 — 눌러서 보내기',
+      tag: 'locreq-' + p.id,
+      open: () => publishMe(true),
+    });
+    beep(700);
+    buzz(60);
+    if (typeof document !== 'undefined' && !document.hidden && state.auto && state.joined) {
+      publishMe(false);
+      toast(who + ' 님의 위치 요청에 내 위치를 보냈어요', 2400);
+    }
+  }
+
   function renderMuteRow(m, isMe) {
     if (!el.mMuteRow || !el.mMute) return;
     el.mMuteRow.hidden = !m || !!isMe;
@@ -3894,6 +4235,48 @@
   }
 
   /* ───────────────────────── 12. 채팅 ───────────────────────── */
+  /* ── v26f: iOS 채팅 화면이 확대되거나 잘리지 않게 ─────────────────
+     · viewport meta 로 확대(user-scalable)를 막고, 입력창 글자를 16px 로 둔다(CSS).
+     · 키보드가 올라오면 visualViewport 높이만큼만 채팅 화면을 쓰게 해서
+       상단 헤더와 입력창이 둘 다 화면 안에 남는다. */
+  let vvLastH = 0;
+
+  function applyViewportFit() {
+    const vv = window.visualViewport;
+    const h = Math.round(vv ? vv.height : window.innerHeight);
+    const top = Math.round(vv ? vv.offsetTop : 0);
+    const root = document.documentElement;
+    root.style.setProperty('--vvh', h + 'px');
+    root.style.setProperty('--vvt', top + 'px');
+    const chat = el.chatPanel;
+    if (!chat) return;
+    if (!chat.hidden) {
+      chat.style.height = h + 'px';
+      chat.style.maxHeight = h + 'px';
+      chat.style.top = top + 'px';
+      chat.style.bottom = 'auto';
+      /* 키보드가 올라와 높이가 줄었을 때만 맨 아래 메시지로 맞춘다 */
+      if (h !== vvLastH && el.chatBody) el.chatBody.scrollTop = el.chatBody.scrollHeight;
+    } else {
+      chat.style.height = '';
+      chat.style.maxHeight = '';
+      chat.style.top = '';
+      chat.style.bottom = '';
+    }
+    vvLastH = h;
+  }
+
+  function initViewportFit() {
+    const vv = window.visualViewport;
+    if (vv) {
+      vv.addEventListener('resize', applyViewportFit);
+      vv.addEventListener('scroll', applyViewportFit);
+    }
+    window.addEventListener('resize', applyViewportFit);
+    window.addEventListener('orientationchange', () => setTimeout(applyViewportFit, 120));
+    applyViewportFit();
+  }
+
   function openChat(friendId) {
     if (isGroupChat(friendId)) { openGroupChat(friendId); return; }
     const f = state.friends.get(friendId);
@@ -3901,6 +4284,8 @@
     state.chatWith = friendId;
     state.selected = friendId;
     el.chatPanel.hidden = false;
+    applyViewportFit();
+    hideChatBanner();
     paintAvatar(el.chatAvatar, f, initialOf(f.nickname));
     el.chatName.textContent = f.nickname;
     renderChatSub();
@@ -3939,6 +4324,7 @@
   function closeChat() {
     state.chatWith = null;
     el.chatPanel.hidden = true;
+    applyViewportFit();
     renderAll();
   }
 
@@ -4339,6 +4725,8 @@
     if (!g) { toast('그룹을 찾지 못했어요', 2200); return; }
     state.chatWith = gid;
     el.chatPanel.hidden = false;
+    applyViewportFit();
+    hideChatBanner();
     el.chatAvatar.textContent = '#';
     el.chatAvatar.style.setProperty('--c', '#0fb9a3');
     el.chatName.textContent = g.name;
@@ -4519,39 +4907,21 @@
       }
     }
 
-    if (pts.length >= 2) return pts;
+    /* v26f: 최근에 7일치를 받아 뒀으면 그대로 쓴다(모달을 열 때마다 다시 받지 않게). */
+    const loadedAt = Number(state.histLoadedAt.get(id) || 0);
+    if (pts.length >= 2 && loadedAt && Date.now() - loadedAt < 2 * 60 * 1000) return pts;
 
-    const groupOnly = !isMe && !state.friends.has(id) && state.groupPeople.has(id);
-    try {
-      const rows = groupOnly
-        ? await API.rpc('group_history', Object.assign(selfArgs(), {
-          p_group: state.groupPeople.get(id).groupId,
-          p_since: new Date(Date.now() - 24 * 3600 * 1000).toISOString(),
-        })).then((all) => (Array.isArray(all) ? all.filter((r) => r.user_id === id) : []))
-        : await API.rpc('friend_history', Object.assign(selfArgs(), {
-          p_friend: isMe ? '' : id,
-          p_since: new Date(Date.now() - 24 * 3600 * 1000).toISOString(),
-        }));
-      if (Array.isArray(rows) && rows.length) pts = setHistory(id, rows.map((r) => ({
-        lat: r.lat, lng: r.lng,
-        t: new Date(r.recorded_at).getTime(),
-        speed: r.speed_kmh,
-        since: r.stay_since,
-      })));
-    } catch (e) {
-      console.warn('[우리끼리] history', e);
-    }
-
-    return pts;
+    await loadHistoryWeek(person);
+    return historyFor(id);
   }
 
   async function loadHistoryAll() {
     try {
-      const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+      const since = new Date(Date.now() - HISTORY_LOAD_MS).toISOString();
       const [friendRows, groupRows] = await Promise.all([
         API.rpc('friends_history_since', Object.assign(selfArgs(), { p_since: since })).catch(() => []),
         state.groups.size
-          ? API.rpc('groups_history_since', Object.assign(selfArgs(), { p_since: new Date(Date.now() - 6 * 3600 * 1000).toISOString() })).catch(() => [])
+          ? API.rpc('groups_history_since', Object.assign(selfArgs(), { p_since: since })).catch(() => [])
           : Promise.resolve([]),
       ]);
       const rows = [].concat(Array.isArray(friendRows) ? friendRows : [], Array.isArray(groupRows) ? groupRows : []);
@@ -4581,7 +4951,7 @@
   function persistMyHistory() {
     if (!state.me) return;
     const arr = historyFor(state.me.user_id);
-    if (arr.length) LS.set(histKey(state.me.user_id), arr.slice(-HISTORY_MAX));
+    if (arr.length) LS.set(histKey(state.me.user_id), arr.slice(-HISTORY_LS_MAX));
   }
 
   /* ───────────────────────── 16. 위치 ───────────────────────── */
@@ -5317,6 +5687,8 @@
         if (!friendId) return;
         if (state.chatWith === friendId && !el.chatPanel.hidden) {
           loadMessages(friendId, { full: false }).then(() => markRead(friendId));
+        } else {
+          bannerFromFriend(friendId);   // v26f: 다른 화면을 보고 있으면 상단 배너
         }
         scheduleFeedRefresh(200);
       } else if (event === 'req') {
@@ -5327,6 +5699,8 @@
         const gid = (payload && payload.group) || topic.replace(/^grp-/, '');
         if (gid && state.chatWith === gid && !el.chatPanel.hidden) {
           loadMessages(gid, { full: true }).then(() => markGroupRead(gid));
+        } else if (gid) {
+          bannerFromGroup(gid);   // v26f: 그룹 새 메시지도 상단 배너
         }
         scheduleFeedRefresh(200);
       } else if (event === 'read') {
@@ -5820,11 +6194,27 @@
         if (what === 'add') openAddModal();
         return;
       }
+      /* v26f: 카드 안의 '📍 위치 요청' 버튼 — 카드 열기로 번지지 않게 먼저 처리 */
+      const req = e.target.closest('[data-req-loc]');
+      if (req) {
+        e.stopPropagation();
+        requestLocation(req.getAttribute('data-req-loc'));
+        return;
+      }
       const card = e.target.closest('[data-id]');
       if (!card) return;
       const id = card.getAttribute('data-id');
       if (!personById(id)) return;
       openMember(id);
+    });
+    /* 키보드로도 친구 카드를 열 수 있게 (v26f에서 카드가 div 가 됨) */
+    el.memberList.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const card = e.target.closest('[data-id]');
+      if (!card || e.target.closest('[data-req-loc]')) return;
+      e.preventDefault();
+      const id = card.getAttribute('data-id');
+      if (personById(id)) openMember(id);
     });
 
     el.convoList.addEventListener('click', (e) => {
@@ -5906,6 +6296,17 @@
       if (!modalUser) return;
       setMuted(modalUser, !isMuted(modalUser));
     });
+    /* v26f: 상세 시트의 위치 요청 · 상단 배너 닫기/열기 */
+    if (el.mLocReq) el.mLocReq.addEventListener('click', () => {
+      const id = el.mLocReq.getAttribute('data-to') || modalUser;
+      if (id) requestLocation(id);
+    });
+    if (el.cbClose) el.cbClose.addEventListener('click', (e) => { e.stopPropagation(); hideChatBanner(); });
+    if (el.chatBanner) el.chatBanner.addEventListener('click', () => {
+      const open = state.bannerOpen;
+      hideChatBanner();
+      if (typeof open === 'function') open();
+    });
     if (el.mPhotoPick) el.mPhotoPick.addEventListener('click', () => { try { el.mPhotoInput.click(); } catch (e) {} });
     if (el.mPhotoInput) el.mPhotoInput.addEventListener('change', () => {
       const file = el.mPhotoInput.files && el.mPhotoInput.files[0];
@@ -5946,6 +6347,12 @@
     el.rvBack.addEventListener('click', closeRouteView);
     el.rvTlToggle.addEventListener('click', () => setRouteTimeline(!state.routeTlOpen));
     el.rvTlHide.addEventListener('click', () => setRouteTimeline(false));
+    if (el.rvTlFilter) el.rvTlFilter.addEventListener('click', () => setRouteStaysOnly(!state.routeStaysOnly));
+    if (el.rvDays) el.rvDays.addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-day]');
+      if (!chip || chip.classList.contains('is-on')) return;
+      selectRouteDay(chip.getAttribute('data-day'));
+    });
     el.rvTlList.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-row]');
       if (btn) focusRouteRow(btn.getAttribute('data-row'));
@@ -6095,6 +6502,7 @@
       document.addEventListener(ev, initAudio, { once: true, passive: true });
     });
     updateSheetHeight();
+    initViewportFit();
     readBattery();
     loadPlaceCache();
 
@@ -6186,6 +6594,13 @@
     openChat,
     openMember,
     closeChat,
+    openRouteView,
+    requestLocation,
+    showChatBanner,
+    hideChatBanner,
+    pollPokes,
+    selectRouteDay,
+    routeDays: () => (state.routeDays || []).map((d) => ({ key: d.key, label: dayChipLabel(d.key), count: d.count })),
     closeMember: closeModal,
     history: (id) => historyFor(id).slice(),
     loadHistory: () => loadHistoryAll(),
