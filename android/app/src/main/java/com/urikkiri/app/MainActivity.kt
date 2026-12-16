@@ -43,6 +43,14 @@ class MainActivity : Activity() {
         private const val REQ_LOC = 4022
         private const val REQ_BG_LOC = 4023
         const val PREFS = "urikkiri"
+
+        /**
+         * 앱 화면이 앞에 있는지 (v25).
+         * 위치 서비스는 뒤에 있을 때만 새 채팅·콕 OS 알림을 띄웁니다 — 앞에 있으면 웹앱 배너가 뜨므로 중복 방지.
+         */
+        @Volatile
+        var isForeground = false
+            private set
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -142,12 +150,18 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        isForeground = true
         // 앱으로 돌아오면 웹 화면이 자동 갱신 상태를 네이티브에 다시 알려 줍니다.
         if (this::webView.isInitialized) {
             webView.evaluateJavascript(
                 "(function(){try{if(window.__urikkiriSync)window.__urikkiriSync();}catch(e){}})()", null
             )
         }
+    }
+
+    override fun onPause() {
+        isForeground = false
+        super.onPause()
     }
 
     @Deprecated("Deprecated in Java")
